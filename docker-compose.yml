@@ -1,0 +1,58 @@
+services:
+  forgejo:
+    image: code.forgejo.org/forgejo/forgejo:10
+    container_name: brain-forgejo
+    restart: unless-stopped
+    env_file: .env
+    environment:
+      - USER_UID=1000
+      - USER_GID=1000
+      - FORGEJO__database__DB_TYPE=sqlite3
+      - FORGEJO__security__INSTALL_LOCK=true
+      - FORGEJO__server__DOMAIN=${BRAIN_HOST}
+      - FORGEJO__server__SSH_DOMAIN=${BRAIN_HOST}
+      - FORGEJO__server__SSH_PORT=2222
+      - FORGEJO__server__ROOT_URL=http://${BRAIN_HOST}:3001/
+      - FORGEJO__service__DISABLE_REGISTRATION=true
+    volumes:
+      - forgejo-data:/data
+    ports:
+      - "3001:3000"
+      - "2222:22"
+
+  embedder:
+    build: ./embedder
+    container_name: brain-embedder
+    restart: unless-stopped
+    volumes:
+      - embedder-models:/models
+    expose:
+      - "8600"
+
+  lightrag:
+    build: ./lightrag
+    container_name: brain-lightrag
+    restart: unless-stopped
+    depends_on:
+      - embedder
+    env_file: .env
+    environment:
+      - WORKING_DIR=/data
+      - LLM_BINDING_HOST=https://openrouter.ai/api/v1
+      - LLM_BINDING_API_KEY=${OPENROUTER_API_KEY}
+      - LLM_MODEL=${LLM_MODEL}
+      - EMBEDDING_BINDING_HOST=http://embedder:8600/v1
+      - EMBEDDING_MODEL=BAAI/bge-m3
+      - EMBEDDING_DIM=1024
+      - MAX_GLEANING=0
+      - TIKTOKEN_ENCODING_NAME=cl100k_base
+      - LIGHTRAG_API_KEY=${LIGHTRAG_API_KEY:-}
+    volumes:
+      - lightrag-data:/data
+    ports:
+      - "8767:8767"
+
+volumes:
+  forgejo-data:
+  lightrag-data:
+  embedder-models:
