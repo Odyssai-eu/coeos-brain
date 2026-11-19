@@ -31,6 +31,10 @@ else
     && sed -i "s/^BRAIN_PASSWORD=.*/BRAIN_PASSWORD=$BRAIN_PASSWORD/" .env \
     || echo "BRAIN_PASSWORD=$BRAIN_PASSWORD" >> .env
 fi
+# change-password pose must_change_password=true, ce qui bloque git http :
+# on force le flag à false (flags avant le nom, urfave/cli n'analyse pas
+# ce qui suit le premier argument positionnel).
+$FJ admin user must-change-password --unset "$BRAIN_USER" > /dev/null 2>&1 || true
 
 if curl -sf -u "$BRAIN_USER:$BRAIN_PASSWORD" "http://localhost:3001/api/v1/repos/$BRAIN_USER/$VAULT_REPO" > /dev/null; then
   echo "dépôt $VAULT_REPO : déjà là"
