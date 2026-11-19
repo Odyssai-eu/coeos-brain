@@ -20,10 +20,16 @@ services:
       - "3001:3000"
       - "2222:22"
 
+  # Embedder local (fastembed, bge-m3) — pour les hôtes modernes uniquement.
+  # Le CPU du Mac mini 2010 est sous x86-64-v2 : fastembed/numpy 2 y sont
+  # incompatibles. Par défaut l'embedder est OpenRouter (baai/bge-m3, même
+  # espace vectoriel que le bge-m3 local). Activer avec :
+  #   docker compose --profile local-embedder up -d
   embedder:
     build: ./embedder
     container_name: brain-embedder
     restart: unless-stopped
+    profiles: ["local-embedder"]
     volumes:
       - embedder-models:/models
     expose:
@@ -33,17 +39,16 @@ services:
     build: ./lightrag
     container_name: brain-lightrag
     restart: unless-stopped
-    depends_on:
-      - embedder
     env_file: .env
     environment:
       - WORKING_DIR=/data
       - LLM_BINDING_HOST=https://openrouter.ai/api/v1
       - LLM_BINDING_API_KEY=${OPENROUTER_API_KEY}
       - LLM_MODEL=${LLM_MODEL}
-      - EMBEDDING_BINDING_HOST=http://embedder:8600/v1
-      - EMBEDDING_MODEL=BAAI/bge-m3
-      - EMBEDDING_DIM=1024
+      - EMBEDDING_BINDING_HOST=${EMBEDDING_BINDING_HOST}
+      - EMBEDDING_BINDING_API_KEY=${OPENROUTER_API_KEY}
+      - EMBEDDING_MODEL=${EMBEDDING_MODEL}
+      - EMBEDDING_DIM=${EMBEDDING_DIM}
       - MAX_GLEANING=0
       - TIKTOKEN_ENCODING_NAME=cl100k_base
       - LIGHTRAG_API_KEY=${LIGHTRAG_API_KEY:-}

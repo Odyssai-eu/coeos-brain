@@ -25,8 +25,13 @@ Ensuite : ouvrir `http://<BRAIN_HOST>:8767` (interface LightRAG) et
 | Service | Image | Port | Rôle |
 |---|---|---|---|
 | forgejo | `code.forgejo.org/forgejo/forgejo:10` | 3001 http, 2222 git-ssh | forge de l'utilisateur |
-| lightrag | build `lightrag/` (lightrag-hku 1.4.16) | 8767 | mémoire sémantique + webui + API |
-| embedder | build `embedder/` (fastembed) | 8600 (interne) | embeddings bge-m3 |
+| lightrag | build `lightrag/` (lightrag-hku 1.4.16, numpy<2) | 8767 | mémoire sémantique + webui + API |
+| embedder | build `embedder/` (fastembed) | 8600 (interne) | option `--profile local-embedder`, hôtes modernes uniquement |
+
+Par défaut, l'embedder est **OpenRouter** (`baai/bge-m3`, dim 1024 — même
+espace vectoriel que le bge-m3 local des corpus existants). Le Mac mini 2010
+(Core 2 Duo, sous x86-64-v2) ne peut pas servir fastembed/numpy 2 : sur ce
+matériel tout le calcul lourd (embeddings + extraction) passe par OpenRouter.
 
 ## Règles qui ne se négocient pas
 
