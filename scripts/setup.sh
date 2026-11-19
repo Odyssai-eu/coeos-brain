@@ -43,5 +43,5 @@ fi
 
 echo
 echo "Forgejo      : http://$BRAIN_HOST:3001  (git ssh : $BRAIN_HOST:2222)"
-echo "LightRAG     : http://$BRAIN_HOST:8767  (premier démarrage de l'embedder :"
-echo "               téléchargement bge-m3 ~2,2 Go, le /health peut tarder)"
+echo "LightRAG     : http://$BRAIN_HOST:8767  (embedder et LLM passent par"
+echo "               OpenRouter : rien a telecharger sur l'hote)"
