@@ -87,14 +87,15 @@ def admin_token() -> str:
 @app.middleware("http")
 async def check_token(request: Request, call_next):
     if request.url.path.startswith("/api/") and request.url.path != "/api/ping":
-        if request.headers.get("X-Admin-Token", "") != admin_token():
+        open_mode = read_env().get("ADMIN_OPEN", "") == "true"
+        if not open_mode and request.headers.get("X-Admin-Token", "") != admin_token():
             return JSONResponse({"error": "unauthorized"}, status_code=401)
     return await call_next(request)
 
 
 @app.get("/api/ping")
 def ping() -> dict:
-    return {"ok": True}
+    return {"ok": True, "auth": "open" if read_env().get("ADMIN_OPEN", "") == "true" else "token"}
 
 
 # ---------------------------------------------------------------- status

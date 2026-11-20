@@ -78,6 +78,13 @@ const $ = s => document.querySelector(s);
 let TOKEN = localStorage.getItem('brain-token') || '';
 $('#token').value = TOKEN;
 
+fetch('/api/ping').then(r => r.json()).then(p => {
+  if (p.auth === 'open'){
+    $('#tokenbar').style.display = 'none';
+    TOKEN = '';
+  }
+}).catch(() => {});
+
 function saveToken(){ TOKEN = $('#token').value.trim();
   localStorage.setItem('brain-token', TOKEN); loadAll();
   $('#tokenmsg').textContent = TOKEN ? '' : 'token effacé'; }
