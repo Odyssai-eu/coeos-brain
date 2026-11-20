@@ -61,6 +61,11 @@ services:
     build: ./admin
     container_name: brain-admin
     restart: unless-stopped
+    # AppArmor (profil docker-default d'Ubuntu) bloque le bus D-Bus système.
+    # Ce conteneur est le panneau d'administration de la box : on le déconfine
+    # volontairement (seul service dans ce cas — pas les autres).
+    security_opt:
+      - apparmor=unconfined
     ports:
       - "8080:8080"
     volumes:

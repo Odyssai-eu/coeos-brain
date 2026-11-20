@@ -77,9 +77,10 @@ def write_env(env: dict[str, str]) -> None:
 
 
 def admin_token() -> str:
+    # Créé par scripts/setup.sh côté hôte (reste lisible par l'utilisateur) ;
+    # le conteneur ne le crée jamais : une création ici serait root-owned.
     if not TOKEN_FILE.exists():
-        TOKEN_FILE.write_text(secrets.token_hex(24))
-        TOKEN_FILE.chmod(0o600)
+        raise HTTPException(503, "token non initialisé : lancez scripts/setup.sh")
     return TOKEN_FILE.read_text().strip()
 
 

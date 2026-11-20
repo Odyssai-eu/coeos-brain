@@ -11,6 +11,11 @@ set -a; . ./.env; set +a
 : "${BRAIN_PASSWORD:=$(openssl rand -hex 12)}"
 : "${VAULT_REPO:=shared-memory}"
 
+# token admin de l'UI (lu aussi par le conteneur admin via /brain) — créé
+# côté hôte pour rester lisible par l'utilisateur (sinon le conteneur le
+# crée root:root 0600 et personne ne peut le lire)
+[ -f .admin-token ] || { openssl rand -hex 24 > .admin-token; chmod 600 .admin-token; }
+
 FJ="docker exec --user 1000:1000 brain-forgejo forgejo --config /data/gitea/conf/app.ini"
 
 echo "attente des migrations Forgejo..."
