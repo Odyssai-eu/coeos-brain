@@ -1,0 +1,236 @@
+"""Admin UI du brain box — FastAPI + page statique, sans build.
+
+Pilote l'hôte via des montages (docker.sock, bus D-Bus système,
+/etc/NetworkManager, dossier du compose dans /brain). Auth : token
+admin dans /brain/.admin-token (créé au premier démarrage, jamais
+affiché par l'API : l'utilisateur le saisit une fois dans l'UI).
+
+Conventions reprises de coeos-rag : aucune adresse en dur, jamais de
+fork du serveur managé, écritures idempotentes.
+"""
+from __future__ import annotations
+
+import os
+import re
+import secrets
+import shutil
+import subprocess
+from pathlib import Path
+
+from fastapi import FastAPI, HTTPException, Request
+from fastapi.responses import FileResponse, JSONResponse
+from fastapi.staticfiles import StaticFiles
+
+BRAIN_DIR = Path("/brain")
+ENV_FILE = BRAIN_DIR / ".env"
+TOKEN_FILE = BRAIN_DIR / ".admin-token"
+STATIC_DIR = Path("/app/static")
+ENV_KEYS = [
+    "BRAIN_HOST", "OPENROUTER_API_KEY", "LLM_MODEL",
+    "EMBEDDING_BINDING_HOST", "EMBEDDING_MODEL", "EMBEDDING_DIM",
+    "LIGHTRAG_API_KEY", "BRAIN_USER", "VAULT_REPO",
+]
+LIGHTRAG_KEYS = {"OPENROUTER_API_KEY", "LLM_MODEL", "EMBEDDING_BINDING_HOST",
+                 "EMBEDDING_MODEL", "EMBEDDING_DIM", "LIGHTRAG_API_KEY"}
+SERVICES = {"forgejo": "brain-forgejo", "lightrag": "brain-lightrag",
+            "admin": "brain-admin"}
+
+app = FastAPI(title="brain-admin", docs_url=None, redoc_url=None)
+
+
+def nmcli(*args: str, timeout: int = 60) -> str:
+    try:
+        r = subprocess.run(["nmcli", *args], capture_output=True, text=True,
+                           timeout=timeout)
+    except subprocess.TimeoutExpired:
+        raise HTTPException(504, "nmcli timeout")
+    if r.returncode != 0:
+        raise HTTPException(502, f"nmcli: {r.stderr.strip()[:300]}")
+    return r.stdout
+
+
+def docker(*args: str) -> str:
+    r = subprocess.run(["docker", *args], capture_output=True, text=True,
+                       timeout=60)
+    if r.returncode != 0:
+        raise HTTPException(502, f"docker: {r.stderr.strip()[:300]}")
+    return r.stdout
+
+
+def read_env() -> dict[str, str]:
+    env: dict[str, str] = {}
+    if ENV_FILE.exists():
+        for line in ENV_FILE.read_text().splitlines():
+            if "=" in line and not line.startswith("#"):
+                k, _, v = line.partition("=")
+                env[k.strip()] = v.strip()
+    return env
+
+
+def write_env(env: dict[str, str]) -> None:
+    keep = [l for l in ENV_FILE.read_text().splitlines()
+            if l and not l.startswith("#") and l.split("=", 1)[0].strip()
+            not in ENV_KEYS]
+    lines = [f"{k}={env.get(k, '')}" for k in ENV_KEYS] + keep
+    ENV_FILE.write_text("\n".join(lines) + "\n")
+    ENV_FILE.chmod(0o600)
+
+
+def admin_token() -> str:
+    if not TOKEN_FILE.exists():
+        TOKEN_FILE.write_text(secrets.token_hex(24))
+        TOKEN_FILE.chmod(0o600)
+    return TOKEN_FILE.read_text().strip()
+
+
+@app.middleware("http")
+async def check_token(request: Request, call_next):
+    if request.url.path.startswith("/api/") and request.url.path != "/api/ping":
+        if request.headers.get("X-Admin-Token", "") != admin_token():
+            return JSONResponse({"error": "unauthorized"}, status_code=401)
+    return await call_next(request)
+
+
+@app.get("/api/ping")
+def ping() -> dict:
+    return {"ok": True}
+
+
+# ---------------------------------------------------------------- status
+@app.get("/api/status")
+def status() -> dict:
+    env = read_env()
+    mem = {}
+    for line in Path("/proc/meminfo").read_text().splitlines():
+        k, _, v = line.partition(":")
+        if k in ("MemTotal", "MemAvailable"):
+            mem[k] = v.strip()
+    df = shutil.disk_usage("/brain")
+    ps = docker("ps", "--format", "{{.Names}}|{{.Status}}|{{.Ports}}")
+    containers = [dict(zip(("name", "status", "ports"), l.split("|")))
+                  for l in ps.splitlines() if l]
+    return {"host": os.uname().nodename, "mem": mem,
+            "disk": {"total": df.total, "used": df.used, "free": df.free},
+            "brain_host": env.get("BRAIN_HOST", ""), "containers": containers}
+
+
+# ---------------------------------------------------------------- wifi
+@app.get("/api/wifi/status")
+def wifi_status() -> dict:
+    out = nmcli("-t", "-f", "DEVICE,TYPE,STATE,CONNECTION", "dev")
+    wifi = [l.split(":") for l in out.splitlines() if ":wifi:" in l]
+    dev = wifi[0] if wifi else None
+    conns = nmcli("-t", "-f", "NAME,TYPE", "con", "show")
+    saved = [l.split(":")[0] for l in conns.splitlines()
+             if l.endswith(":802-11-wireless")]
+    return {"device": dev[0] if dev else None,
+            "state": dev[2] if dev else "absent",
+            "connected": dev[3] if dev and dev[2] == "connected" else None,
+            "saved_connections": saved}
+
+
+@app.get("/api/wifi/scan")
+def wifi_scan() -> list[dict]:
+    out = nmcli("-t", "-f", "SSID,SIGNAL,SECURITY", "dev", "wifi", "list",
+                "--rescan", "auto", timeout=90)
+    seen, nets = set(), []
+    for line in out.splitlines():
+        parts = line.rsplit(":", 2)
+        if len(parts) != 3 or not parts[0] or parts[0] in seen:
+            continue
+        seen.add(parts[0])
+        nets.append({"ssid": parts[0], "signal": parts[1],
+                     "security": parts[2] or "open"})
+    nets.sort(key=lambda n: -int(n["signal"]) if n["signal"].isdigit() else 0)
+    return nets
+
+
+@app.post("/api/wifi/connect")
+async def wifi_connect(request: Request) -> dict:
+    body = await request.json()
+    ssid, password = body.get("ssid", ""), body.get("password", "")
+    if not ssid:
+        raise HTTPException(400, "ssid requis")
+    args = ["dev", "wifi", "connect", ssid, "ifname", "wlp3s0b1"]
+    if password:
+        args += ["password", password]
+    out = nmcli(*args, timeout=120)
+    return {"result": out.strip()}
+
+
+@app.post("/api/wifi/disconnect")
+def wifi_disconnect() -> dict:
+    nmcli("dev", "disconnect", "wlp3s0b1")
+    return {"ok": True}
+
+
+@app.delete("/api/wifi/connections/{name}")
+def wifi_forget(name: str) -> dict:
+    nmcli("con", "delete", name)
+    return {"ok": True}
+
+
+# ---------------------------------------------------------------- settings
+def masked(env: dict[str, str]) -> dict[str, str]:
+    out = {}
+    for k in ENV_KEYS:
+        v = env.get(k, "")
+        out[k] = (v[:6] + "…" + v[-4:]) if "KEY" in k and len(v) > 12 else v
+    return out
+
+
+@app.get("/api/settings")
+def settings_get() -> dict:
+    return masked(read_env())
+
+
+@app.post("/api/settings")
+async def settings_set(request: Request) -> dict:
+    body = await request.json()
+    env = read_env()
+    changed = set()
+    for k, v in body.items():
+        if k not in ENV_KEYS:
+            raise HTTPException(400, f"clé inconnue: {k}")
+        if "KEY" in k and isinstance(v, str) and "…" in v:
+            continue  # valeur masquée renvoyée telle quelle : on garde l'ancienne
+        env[k] = str(v)
+        changed.add(k)
+    write_env(env)
+    if changed & LIGHTRAG_KEYS:
+        docker("restart", SERVICES["lightrag"])
+    return {"saved": sorted(changed), "lightrag_restarted": bool(changed & LIGHTRAG_KEYS)}
+
+
+@app.get("/api/models")
+def models() -> dict:
+    env = read_env()
+    key = env.get("OPENROUTER_API_KEY", "")
+    if not key:
+        raise HTTPException(400, "OPENROUTER_API_KEY vide")
+    r = subprocess.run(
+        ["curl", "-sf", "-m", "30", "https://openrouter.ai/api/v1/models",
+         "-H", f"Authorization: Bearer {key}"],
+        capture_output=True, text=True)
+    if r.returncode != 0:
+        raise HTTPException(502, "openrouter injoignable")
+    import json
+    data = json.loads(r.stdout)
+    return {"models": [m["id"] for m in data.get("data", [])]}
+
+
+# ---------------------------------------------------------------- services
+@app.post("/api/services/{name}/restart")
+def service_restart(name: str) -> dict:
+    if name not in SERVICES:
+        raise HTTPException(404, "service inconnu")
+    docker("restart", SERVICES[name])
+    return {"restarted": name}
+
+
+# ---------------------------------------------------------------- static
+@app.get("/")
+def index() -> FileResponse:
+    return FileResponse(STATIC_DIR / "index.html")
+
+app.mount("/static", StaticFiles(directory=STATIC_DIR), name="static")

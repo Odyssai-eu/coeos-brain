@@ -17,8 +17,14 @@ docker compose up -d --build
 ./scripts/setup.sh          # compte Forgejo + dépôt vault (idempotent)
 ```
 
-Ensuite : ouvrir `http://<BRAIN_HOST>:8767` (interface LightRAG) et
+Ensuite : ouvrir `http://<BRAIN_HOST>:8080` (admin de la box — token dans
+`.admin-token`), `http://<BRAIN_HOST>:8767` (LightRAG) et
 `http://<BRAIN_HOST>:3001` (Forgejo).
+
+L'admin UI permet : scan et connexion WiFi (NetworkManager de l'hôte via
+D-Bus), saisie de la clé OpenRouter, choix des modèles LLM/embedder (liste
+tirée de OpenRouter), redémarrage des services, et liens vers Forgejo et
+LightRAG. Toute modification de clé/modèle redémarre LightRAG.
 
 ## Services
 
@@ -27,6 +33,7 @@ Ensuite : ouvrir `http://<BRAIN_HOST>:8767` (interface LightRAG) et
 | forgejo | `code.forgejo.org/forgejo/forgejo:10` | 3001 http, 2222 git-ssh | forge de l'utilisateur |
 | lightrag | build `lightrag/` (lightrag-hku 1.4.16, numpy<2) | 8767 | mémoire sémantique + webui + API |
 | embedder | build `embedder/` (fastembed) | 8600 (interne) | option `--profile local-embedder`, hôtes modernes uniquement |
+| admin | build `admin/` (FastAPI + UI statique) | **8080** | administration de la box : WiFi, clés, modèles, services |
 
 Par défaut, l'embedder est **OpenRouter** (`baai/bge-m3`, dim 1024 — même
 espace vectoriel que le bge-m3 local des corpus existants). Le Mac mini 2010

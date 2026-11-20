@@ -57,6 +57,19 @@ services:
     ports:
       - "8767:8767"
 
+  admin:
+    build: ./admin
+    container_name: brain-admin
+    restart: unless-stopped
+    ports:
+      - "8080:8080"
+    volumes:
+      - .:/brain
+      - /var/run/dbus/system_bus_socket:/var/run/dbus/system_bus_socket
+      - /run/NetworkManager:/run/NetworkManager
+      - /etc/NetworkManager:/etc/NetworkManager
+      - /var/run/docker.sock:/var/run/docker.sock
+
 volumes:
   forgejo-data:
   lightrag-data:

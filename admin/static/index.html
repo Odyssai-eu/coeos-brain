@@ -1,0 +1,239 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Brain — administration</title>
+<style>
+:root { --bg:#0f1216; --card:#171c22; --line:#242c35; --txt:#dde3ea;
+        --dim:#8a94a0; --accent:#4da3ff; --ok:#3fb96f; --ko:#d9534f; }
+* { box-sizing:border-box; }
+body { margin:0; background:var(--bg); color:var(--txt);
+       font:14px/1.5 -apple-system,"Segoe UI",Roboto,sans-serif; }
+header { padding:14px 20px; border-bottom:1px solid var(--line);
+         display:flex; gap:14px; align-items:center; }
+h1 { font-size:16px; margin:0; }
+nav { display:flex; gap:4px; flex-wrap:wrap; }
+nav button { background:none; border:none; color:var(--dim); padding:8px 10px;
+             cursor:pointer; font-size:13px; border-bottom:2px solid transparent; }
+nav button.on { color:var(--txt); border-bottom-color:var(--accent); }
+main { max-width:760px; margin:0 auto; padding:20px; }
+section { display:none; }
+section.on { display:block; }
+.card { background:var(--card); border:1px solid var(--line);
+        border-radius:8px; padding:14px 16px; margin-bottom:14px; }
+.card h2 { font-size:13px; text-transform:uppercase; letter-spacing:.06em;
+           color:var(--dim); margin:0 0 10px; }
+.row { display:flex; gap:10px; align-items:center; padding:6px 0;
+       border-bottom:1px solid var(--line); }
+.row:last-child { border-bottom:none; }
+.row .grow { flex:1; }
+.dim { color:var(--dim); }
+input,select { background:#0d1117; border:1px solid var(--line);
+               color:var(--txt); border-radius:6px; padding:7px 9px;
+               font-size:13px; width:100%; }
+button.act { background:var(--accent); color:#06121f; border:none;
+             border-radius:6px; padding:7px 14px; font-size:13px;
+             cursor:pointer; font-weight:600; }
+button.ghost { background:none; border:1px solid var(--line); color:var(--txt);
+               border-radius:6px; padding:6px 12px; cursor:pointer; }
+.pill { font-size:11px; padding:2px 8px; border-radius:99px; }
+.up { background:rgba(63,185,111,.15); color:var(--ok); }
+.down { background:rgba(217,83,79,.15); color:var(--ko); }
+.msg { font-size:12px; margin-top:8px; }
+.msg.ok { color:var(--ok); } .msg.ko { color:var(--ko); }
+#tokenbar { display:flex; gap:8px; padding:10px 20px;
+            border-bottom:1px solid var(--line); align-items:center; }
+.links { display:flex; gap:10px; flex-wrap:wrap; }
+.links a { color:var(--accent); text-decoration:none; border:1px solid var(--line);
+           padding:7px 12px; border-radius:6px; }
+</style>
+</head>
+<body>
+<header>
+  <h1>Brain — <span id="host" class="dim">…</span></h1>
+  <nav id="tabs">
+    <button data-tab="etat" class="on">État</button>
+    <button data-tab="wifi">WiFi</button>
+    <button data-tab="config">Clés &amp; modèles</button>
+    <button data-tab="services">Services</button>
+    <button data-tab="liens">Liens</button>
+  </nav>
+</header>
+<div id="tokenbar">
+  <input id="token" type="password" placeholder="token admin (fichier .admin-token du dossier coeos-brain)"
+         style="max-width:420px">
+  <button class="ghost" onclick="saveToken()">Enregistrer</button>
+  <span id="tokenmsg" class="msg"></span>
+</div>
+<main>
+  <section id="etat" class="on"></section>
+  <section id="wifi"></section>
+  <section id="config"></section>
+  <section id="services"></section>
+  <section id="liens"></section>
+</main>
+<script>
+const $ = s => document.querySelector(s);
+let TOKEN = localStorage.getItem('brain-token') || '';
+$('#token').value = TOKEN;
+
+function saveToken(){ TOKEN = $('#token').value.trim();
+  localStorage.setItem('brain-token', TOKEN); loadAll();
+  $('#tokenmsg').textContent = TOKEN ? '' : 'token effacé'; }
+
+async function api(path, opts={}){
+  opts.headers = Object.assign({'X-Admin-Token': TOKEN,
+    'Content-Type':'application/json'}, opts.headers||{});
+  const r = await fetch('/api'+path, opts);
+  if (r.status === 401){ $('#tokenmsg').textContent = 'token invalide';
+    $('#tokenmsg').className = 'msg ko'; throw new Error('auth'); }
+  if (!r.ok) throw new Error((await r.json().catch(()=>({}))).detail || r.status);
+  return r.json();
+}
+function esc(s){ return String(s).replace(/[&<>"]/g,
+  c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c])); }
+function fmtB(n){ return n > 1e9 ? (n/1e9).toFixed(1)+' Go'
+                                : Math.round(n/1e6)+' Mo'; }
+
+/* ---------------- état ---------------- */
+async function loadEtat(){
+  const s = await api('/status');
+  $('#host').textContent = s.brain_host || s.host;
+  const rows = s.containers.map(c => `<div class="row">
+    <span class="grow">${esc(c.name)}</span>
+    <span class="dim" style="font-size:12px">${esc(c.status)}</span></div>`).join('');
+  $('#etat').innerHTML = `
+    <div class="card"><h2>Services</h2>${rows || '<p class="dim">aucun</p>'}</div>
+    <div class="card"><h2>Système</h2>
+      <div class="row"><span class="grow">Mémoire libre</span>
+        <span>${s.mem.MemAvailable || '?'}</span></div>
+      <div class="row"><span class="grow">Disque /brain</span>
+        <span>${fmtB(s.disk.used)} / ${fmtB(s.disk.total)}</span></div>
+    </div>`;
+}
+
+/* ---------------- wifi ---------------- */
+async function loadWifi(){
+  const st = await api('/wifi/status');
+  let html = `<div class="card"><h2>Interface</h2>
+    <div class="row"><span class="grow">${st.device || 'pas de wifi'}</span>
+      <span class="pill ${st.state==='connected'?'up':'down'}">${st.state}</span></div>
+    ${st.connected ? `<div class="row"><span class="grow">Connecté à</span>
+      <span>${esc(st.connected)}</span>
+      <button class="ghost" onclick="wifiDisconnect()">Déconnecter</button></div>`:''}
+  </div>`;
+  if (st.saved_connections.length){
+    html += `<div class="card"><h2>Réseaux enregistrés</h2>` +
+      st.saved_connections.map(n => `<div class="row">
+        <span class="grow">${esc(n)}</span>
+        <button class="ghost" onclick="wifiForget('${esc(n)}')">Oublier</button></div>`).join('') + '</div>';
+  }
+  html += `<div class="card"><h2>Scan <button class="ghost" onclick="loadWifi()">↻</button></h2>
+    <div id="scan" class="dim">scan en cours…</div></div>`;
+  $('#wifi').innerHTML = html;
+  try {
+    const nets = await api('/wifi/scan');
+    $('#scan').innerHTML = nets.map(n => `<div class="row">
+      <span class="grow">${esc(n.ssid)} <span class="dim">${esc(n.security)}</span></span>
+      <span class="dim">${n.signal}%</span>
+      <button class="act" onclick="wifiConnect('${esc(n.ssid)}')">Connecter</button>
+    </div>`).join('') || '<p class="dim">aucun réseau trouvé</p>';
+  } catch(e){ $('#scan').textContent = 'scan impossible : '+e.message; }
+}
+async function wifiConnect(ssid){
+  const password = prompt('Mot de passe pour « '+ssid+' » (laisser vide si réseau ouvert)') || '';
+  try { const r = await api('/wifi/connect', {method:'POST',
+    body: JSON.stringify({ssid, password})});
+    alert('Connecté : '+r.result); loadWifi();
+  } catch(e){ alert('Échec : '+e.message); }
+}
+async function wifiDisconnect(){ await api('/wifi/disconnect',{method:'POST'});
+  loadWifi(); }
+async function wifiForget(n){ if (!confirm('Oublier « '+n+' » ?')) return;
+  await api('/wifi/connections/'+encodeURIComponent(n),{method:'DELETE'}); loadWifi(); }
+
+/* ---------------- config ---------------- */
+async function loadConfig(){
+  const s = await api('/settings');
+  let models = [];
+  try { models = (await api('/models')).models; } catch(e){}
+  const opt = (cur, list) => list.map(m =>
+    `<option ${m===cur?'selected':''}>${esc(m)}</option>`).join('');
+  const llmList = models.length ? models : [s.LLM_MODEL];
+  const embList = models.length ? models : [s.EMBEDDING_MODEL];
+  $('#config').innerHTML = `
+  <div class="card"><h2>OpenRouter</h2>
+    <div class="row"><span class="grow">Clé API</span>
+      <input id="cfg_OPENROUTER_API_KEY" value="${esc(s.OPENROUTER_API_KEY)}" style="max-width:340px"></div>
+    <div class="msg dim">La liste des modèles est chargée depuis OpenRouter avec cette clé.</div>
+  </div>
+  <div class="card"><h2>LightRAG — extraction &amp; requête</h2>
+    <div class="row"><span class="grow">LLM</span>
+      <select id="cfg_LLM_MODEL" style="max-width:340px">${opt(s.LLM_MODEL, llmList)}</select></div>
+  </div>
+  <div class="card"><h2>Embeddings (identité d'index — ne pas changer à la légère)</h2>
+    <div class="row"><span class="grow">Endpoint</span>
+      <input id="cfg_EMBEDDING_BINDING_HOST" value="${esc(s.EMBEDDING_BINDING_HOST)}" style="max-width:340px"></div>
+    <div class="row"><span class="grow">Modèle</span>
+      <select id="cfg_EMBEDDING_MODEL" style="max-width:340px">${opt(s.EMBEDDING_MODEL, embList)}</select></div>
+    <div class="row"><span class="grow">Dimension</span>
+      <input id="cfg_EMBEDDING_DIM" value="${esc(s.EMBEDDING_DIM)}" style="max-width:100px"></div>
+  </div>
+  <button class="act" onclick="saveConfig()">Enregistrer &amp; appliquer</button>
+  <div id="cfgmsg" class="msg"></div>`;
+}
+async function saveConfig(){
+  const body = {};
+  document.querySelectorAll('[id^=cfg_]').forEach(el =>
+    body[el.id.slice(4)] = el.value);
+  try { const r = await api('/settings', {method:'POST', body: JSON.stringify(body)});
+    $('#cfgmsg').textContent = 'Enregistré ('+r.saved.join(', ')+')' +
+      (r.lightrag_restarted ? ' — LightRAG redémarré.' : '.');
+    $('#cfgmsg').className = 'msg ok';
+  } catch(e){ $('#cfgmsg').textContent = 'Erreur : '+e.message;
+    $('#cfgmsg').className = 'msg ko'; }
+}
+
+/* ---------------- services ---------------- */
+async function loadServices(){
+  const s = await api('/status');
+  $('#services').innerHTML = '<div class="card"><h2>Redémarrer un service</h2>' +
+    s.containers.map(c => `<div class="row"><span class="grow">${esc(c.name)}</span>
+      <span class="dim" style="font-size:12px">${esc(c.status)}</span>
+      <button class="ghost" onclick="restart('${esc(c.name.replace('brain-',''))}')">↻</button>
+    </div>`).join('') + '</div><div id="svcmsg" class="msg"></div>';
+}
+async function restart(name){
+  if (!confirm('Redémarrer '+name+' ?')) return;
+  try { await api('/services/'+name+'/restart',{method:'POST'});
+    $('#svcmsg').textContent = name+' redémarré.'; $('#svcmsg').className='msg ok';
+    loadServices();
+  } catch(e){ $('#svcmsg').textContent = 'Erreur : '+e.message;
+    $('#svcmsg').className='msg ko'; }
+}
+
+/* ---------------- liens ---------------- */
+function loadLiens(){
+  const h = $('#host').textContent || location.hostname;
+  $('#liens').innerHTML = `<div class="card"><h2>Accès rapides</h2>
+    <div class="links">
+      <a href="http://${h}:3001" target="_blank">Forgejo — forge (3001)</a>
+      <a href="http://${h}:8767" target="_blank">LightRAG — mémoire (8767)</a>
+    </div>
+    <div class="msg dim">L'interface LightRAG dédiée du projet coeos-brain
+    arrivera plus tard (handoff à venir).</div></div>`;
+}
+
+document.querySelectorAll('#tabs button').forEach(b => b.onclick = () => {
+  document.querySelectorAll('#tabs button').forEach(x => x.classList.remove('on'));
+  document.querySelectorAll('main section').forEach(x => x.classList.remove('on'));
+  b.classList.add('on');
+  $('#'+b.dataset.tab).classList.add('on');
+});
+function loadAll(){ loadEtat().catch(()=>{}); loadWifi().catch(()=>{});
+  loadConfig().catch(()=>{}); loadServices().catch(()=>{}); loadLiens(); }
+loadAll(); setInterval(loadEtat, 30000);
+</script>
+</body>
+</html>
