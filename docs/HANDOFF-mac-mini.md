@@ -23,7 +23,7 @@ Swap : `/swap.img` 2 Go (installateur) + `/swapfile` 4 Go (ajouté, fstab) — i
 | Quoi | Où | Qui |
 |---|---|---|
 | SSH admin | `ssh coeos@memory.local` — **clé ED25519 de Sophie posée** dans `~/.ssh/authorized_keys` | Sophie/ops |
-| Mots de passe | `/home/coeos/.brain-credentials` (0600) : mot de passe système `coeos` (aléatoire final, ≠ `ulysse` qui était provisoire) et mot de passe Forgejo `thierry`. Le mot de passe Forgejo est aussi dans `~/coeos-brain/.env` (`BRAIN_PASSWORD`, 0600). L'URL du remote de `~/shared-memory/.git/config` (mode 664) contient un **ancien** mot de passe, invalide (voir §7) | sur la box uniquement |
+| Mots de passe | `/home/coeos/.brain-credentials` (0600) : mot de passe système `coeos` (aléatoire final, ≠ `ulysse` qui était provisoire) et mot de passe Forgejo `thierry`. Le mot de passe Forgejo est aussi dans `~/coeos-brain/.env` (`BRAIN_PASSWORD`, 0600) ; le clone `~/shared-memory` le lit là par un credential helper git (aucun mot de passe dans son `.git/config`) | sur la box uniquement |
 | Forgejo web | http://memory.local:3001 — user `thierry` (admin) ; git SSH port 2222, git HTTP basic auth | Thierry |
 | LightRAG webui/API | http://memory.local:8767 (pas d'auth configurée — LAN) | Thierry |
 | Admin UI | http://memory.local:8080 — **mode ouvert** (`ADMIN_OPEN=true`, pas de token) | Thierry |
@@ -123,6 +123,13 @@ curl -s http://memory.local:8767/documents/pipeline_status
   `SSH_DOMAIN`. Les liens de l'admin UI suivent l'adresse tapée dans le navigateur.
 - **`memory.lan` n'est pas du mDNS** : c'est le routeur de Sophie qui le sert. Ne jamais
   l'écrire dans une config ou une doc destinée à Thierry.
+- **Mot de passe Forgejo copié dans une URL de remote** : `deploy/brain/bootstrap.sh`
+  (shared-memory, superseded) clonait le vault avec le mot de passe dans l'URL ; il est
+  devenu faux au changement de mot de passe et `git fetch` répondait 401. Réparé le
+  24/11 : remote `http://thierry@localhost:3001/...` + helper
+  `credential.http://localhost:3001.helper` dans `~/shared-memory/.git/config`, qui lit
+  `BRAIN_PASSWORD` dans `~/coeos-brain/.env`. Si le mot de passe Forgejo change, mettre
+  `.env` à jour : c'est la seule copie lue par git.
 - **Premier `ssh coeos@memory.local`** depuis une machine qui ne connaît que
   `memory.lan` : la clé d'hôte est redemandée (même box, nouveau nom).
 
@@ -148,13 +155,7 @@ curl -s http://memory.local:8767/documents/pipeline_status
    webui embarquée LightRAG).
 5. Le `.env` du mini contient la clé de Sophie : **à ne pas oublier** quand la box
    partira chez Thierry (facturation OpenRouter).
-6. **Le clone du vault sur la box ne peut plus parler à sa forge** :
-   `~/shared-memory/.git/config` (écrit le 19/11 à 16:02) contient l'URL
-   `http://thierry:<ancien mot de passe>@localhost:3001/...` ; le mot de passe Forgejo a
-   été changé ensuite. `git fetch` / `git push` répondent 401 (constaté le 24/11). Le
-   mot de passe valide est celui de `.brain-credentials` et de `.env`. À corriger :
-   remote sans mot de passe + credential helper, ou remote SSH (port 2222).
-7. **Le vault de la box est en retard** : `thierry/shared-memory` est à `c17af41`, le
+6. **Le vault de la box est en retard** : `thierry/shared-memory` est à `c17af41`, le
    dépôt de Sophie a avancé (migration des hooks vers Kimi Code). Décider si l'outillage
    de Thierry (Claude Cowork) suit ce `main` ou reste figé avant de pousser quoi que ce
    soit vers la forge de la box.
