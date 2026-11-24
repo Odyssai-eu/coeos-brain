@@ -12,7 +12,7 @@ Ce document est l'**ops manual** de la box ; l'état produit/décisions est dans
 | RAM | **1,7 Gi actuellement** — 16 Go DDR3 commandées, non montées (capot bottom, torx) |
 | Disque | SSD 240 Go. `/` = 232 Go (`lvextend -l +100%FREE` + `resize2fs` déjà appliqués), ~12 Go utilisés |
 | OS | Ubuntu Server 24.04.3 LTS, kernel 6.8.0-149-generic, ext4 + LVM (`ubuntu-vg/ubuntu-lv`) |
-| Réseau | Ethernet `enp4s0f0` (networkd, **unmanaged par NetworkManager**), WiFi `wlp3s0b1` (NM, brcmsmac, disconnectée par défaut). Hostname `memory`, mDNS `memory.lan` |
+| Réseau | Ethernet `enp4s0f0` (networkd, **unmanaged par NetworkManager**), WiFi `wlp3s0b1` (NM, brcmsmac, disconnectée par défaut). Hostname `memory`, mDNS `memory.local` (publié par avahi sur la box : marche sur tout réseau). `memory.lan` n'existe que chez Sophie, c'est le DNS de son routeur |
 | IP | **DHCP** : `.105` → `.106` → `.107` à ce jour. Avant tout diagnostic, retrouver la box : `arp -a | grep c8:bc:c8` (MAC `c8:bc:c8:a3:45:73`) ou `dns-sd -B _ssh._tcp local.` |
 | Uptime | 4 j 17 h au 24/11, load ~0.0, stable |
 
@@ -22,11 +22,11 @@ Swap : `/swap.img` 2 Go (installateur) + `/swapfile` 4 Go (ajouté, fstab) — i
 
 | Quoi | Où | Qui |
 |---|---|---|
-| SSH admin | `ssh coeos@memory.lan` — **clé ED25519 de Sophie posée** dans `~/.ssh/authorized_keys` | Sophie/ops |
+| SSH admin | `ssh coeos@memory.local` — **clé ED25519 de Sophie posée** dans `~/.ssh/authorized_keys` | Sophie/ops |
 | Mots de passe | `/home/coeos/.brain-credentials` (0600) : mot de passe système `coeos` (aléatoire final, ≠ `ulysse` qui était provisoire) et mot de passe Forgejo `thierry`. Le mot de passe Forgejo est aussi dans `~/coeos-brain/.env` (`BRAIN_PASSWORD`, 0600) et **en clair dans l'URL du remote** de `~/shared-memory/.git/config` (mode 664) | sur la box uniquement |
-| Forgejo web | http://memory.lan:3001 — user `thierry` (admin) ; git SSH port 2222, git HTTP basic auth | Thierry |
-| LightRAG webui/API | http://memory.lan:8767 (pas d'auth configurée — LAN) | Thierry |
-| Admin UI | http://memory.lan:8080 — **mode ouvert** (`ADMIN_OPEN=true`, pas de token) | Thierry |
+| Forgejo web | http://memory.local:3001 — user `thierry` (admin) ; git SSH port 2222, git HTTP basic auth | Thierry |
+| LightRAG webui/API | http://memory.local:8767 (pas d'auth configurée — LAN) | Thierry |
+| Admin UI | http://memory.local:8080 — **mode ouvert** (`ADMIN_OPEN=true`, pas de token) | Thierry |
 | Clé OpenRouter | `~/coeos-brain/.env` → actuellement **la clé de Sophie** (temporaire) — à remplacer par celle de Thierry | ops |
 | Token admin UI | `~/coeos-brain/.admin-token` (0600, créé par `setup.sh`) — inutile en mode ouvert | ops |
 
@@ -71,16 +71,16 @@ porte l'outillage, pas la mémoire. Ingestion : `scripts/rag_sync.py` avec
 ```bash
 # Déployer une nouvelle version (depuis la racine d'un clone de sophie/coeos-brain)
 rsync -a --delete --exclude .git --exclude .env --exclude .admin-token \
-  ./ coeos@memory.lan:coeos-brain/
-ssh coeos@memory.lan 'cd ~/coeos-brain && docker compose up -d --build'
+  ./ coeos@memory.local:coeos-brain/
+ssh coeos@memory.local 'cd ~/coeos-brain && docker compose up -d --build'
 
 # Status / logs / restart
-ssh coeos@memory.lan 'docker ps'
-ssh coeos@memory.lan 'docker logs brain-lightrag --tail 50'
-ssh coeos@memory.lan 'cd ~/coeos-brain && docker compose restart lightrag'
+ssh coeos@memory.local 'docker ps'
+ssh coeos@memory.local 'docker logs brain-lightrag --tail 50'
+ssh coeos@memory.local 'cd ~/coeos-brain && docker compose restart lightrag'
 
 # Lire un secret (depuis la machine de Sophie)
-ssh coeos@memory.lan 'cat ~/.brain-credentials'
+ssh coeos@memory.local 'cat ~/.brain-credentials'
 ```
 
 **Backup** = les volumes `coeos-brain_forgejo-data` et `coeos-brain_lightrag-data`
@@ -92,7 +92,7 @@ Avant tout arrêt de LightRAG, **attendre soi-même** la fin de l'ingest : compo
 n'attend rien. Vérifier que `busy` vaut `false` :
 
 ```bash
-curl -s http://memory.lan:8767/documents/pipeline_status
+curl -s http://memory.local:8767/documents/pipeline_status
 ```
 
 ## 5. Règles non négociables (rappel)
@@ -118,16 +118,29 @@ curl -s http://memory.lan:8767/documents/pipeline_status
   des faux positifs sur ces formes.
 - **rsync `--delete`** a effacé deux fois `.env` / `.admin-token` — les deux exclusions
   sont dans la commande ci-dessus, ne pas les oublier.
-- **DHCP** : l'IP a changé à chaque réinstall ; le mDNS `memory.lan` est la référence.
-  Exception encore en place : `BRAIN_HOST` dans `.env` porte une IP (voir §7).
+- **DHCP** : l'IP a changé à chaque réinstall ; le mDNS `memory.local` est la référence,
+  y compris dans `BRAIN_HOST` (`.env`), d'où Forgejo tire `ROOT_URL`, `DOMAIN` et
+  `SSH_DOMAIN`. Les liens de l'admin UI suivent l'adresse tapée dans le navigateur.
+- **`memory.lan` n'est pas du mDNS** : c'est le routeur de Sophie qui le sert. Ne jamais
+  l'écrire dans une config ou une doc destinée à Thierry.
+- **Premier `ssh coeos@memory.local`** depuis une machine qui ne connaît que
+  `memory.lan` : la clé d'hôte est redemandée (même box, nouveau nom).
 
 ## 7. Reste à faire
 
 1. **RAM 16 Go** : monter les 2×8 DDR3 (Sophie, physique).
 2. **Clé OpenRouter de Thierry** : remplacer celle de Sophie dans `~/coeos-brain/.env`,
    puis `docker compose restart lightrag`.
-3. **Chez Thierry** : brancher le mini, s'y connecter en Ethernet ou se poser à côté,
-   ouvrir http://memory.lan:8080 → WiFi → scan → son réseau + mot de passe. Puis
+3. **Chez Thierry** : brancher le mini par câble Ethernet sur sa box internet (DHCP,
+   rien à régler), puis depuis son ordinateur ouvrir http://memory.local:8080 → WiFi →
+   scan → son réseau + mot de passe. Si `memory.local` ne répond pas (mDNS bloqué par
+   sa box) : lire l'IP de l'appareil `memory` dans l'interface de sa box et ouvrir
+   `http://<IP>:8080`. Une fois le WiFi connecté, le câble peut être retiré.
+   **Ce passage Ethernet → WiFi n'a jamais été testé de bout en bout** (aucun profil
+   WiFi enregistré sur la box au 24/11) : le rejouer chez Sophie avant le départ,
+   reboot compris, et vérifier que la box répond toujours à `memory.local` (avahi peut
+   se renommer `memory-2.local` avec deux interfaces sur le même réseau ; carte
+   BCM43224 802.11n, WPA3 seul non vérifié). Puis
    installer le client (hooks Coeos Memory + extension) selon §5 de
    `docs/memoire-partagee-obsidian-claude.md` — ce fichier est dans le dépôt
    `shared-memory` (sur la box : `~/shared-memory/docs/`), pas dans `coeos-brain`.
@@ -135,10 +148,6 @@ curl -s http://memory.lan:8767/documents/pipeline_status
    webui embarquée LightRAG).
 5. Le `.env` du mini contient la clé de Sophie : **à ne pas oublier** quand la box
    partira chez Thierry (facturation OpenRouter).
-6. **`BRAIN_HOST=192.168.86.107` dans `.env`** : le compose en tire `ROOT_URL`,
-   `DOMAIN` et `SSH_DOMAIN` de Forgejo. L'IP changera chez Thierry. À passer à
-   `memory.lan` avant le départ, puis `docker compose up -d forgejo`. Non fait ;
-   effet sur Forgejo non testé. `.env.example` porte aussi une IP (`.106`).
-7. **Mot de passe Forgejo dans le remote du vault** : `~/shared-memory/.git/config`
+6. **Mot de passe Forgejo dans le remote du vault** : `~/shared-memory/.git/config`
    (mode 664) contient l'URL `http://thierry:<mot de passe>@localhost:3001/...`.
    À remplacer par un credential helper ou un remote SSH (port 2222).

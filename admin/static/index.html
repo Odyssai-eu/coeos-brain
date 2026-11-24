@@ -222,7 +222,9 @@ async function restart(name){
 
 /* ---------------- liens ---------------- */
 function loadLiens(){
-  const h = $('#host').textContent || location.hostname;
+  // L'adresse tapée dans le navigateur, pas BRAIN_HOST : les liens marchent
+  // aussi quand on atteint la box par son IP (mDNS bloqué sur le réseau).
+  const h = location.hostname;
   $('#liens').innerHTML = `<div class="card"><h2>Accès rapides</h2>
     <div class="links">
       <a href="http://${h}:3001" target="_blank">Forgejo — forge (3001)</a>

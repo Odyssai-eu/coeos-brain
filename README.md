@@ -51,9 +51,10 @@ matériel tout le calcul lourd (embeddings + extraction) passe par OpenRouter.
 - **LightRAG épinglé** (`lightrag-hku[api]==1.4.16`). Monter de version = test
   de non-régression sur un corpus jetable, puis épinglage explicite.
 - **Jamais de redémarrage LightRAG pendant une extraction** (`pipeline_status
-  .busy`) : le store est réécrit sans atomicité. `docker compose stop` attend
-  toujours la fin d'un ingest.
-- Données = les volumes `forgejo-data`, `lightrag-data`, `embedder-models`.
+  .busy`) : le store est réécrit sans atomicité. Compose n'attend rien :
+  vérifier soi-même que `busy` vaut `false` avant tout arrêt.
+- Données = les volumes `forgejo-data`, `lightrag-data`, `embedder-models`
+  (préfixés du nom du projet compose, ex. `coeos-brain_forgejo-data`).
   **Backup = copie de ces volumes**, rien d'autre.
 - `daily/` et `knowledge/` du vault sont dans `.gitignore` : la forge porte
   l'outillage, pas la mémoire.
@@ -80,7 +81,7 @@ docker compose up -d --build
 
 | Variable | Défaut | Rôle |
 |---|---|---|
-| `BRAIN_HOST` | (obligatoire) | IP ou nom d'hôte de la box (Forgejo + LightRAG) |
+| `BRAIN_HOST` | (obligatoire) | nom mDNS de la box, `<hostname>.local` (URLs de Forgejo). Pas d'IP : elle change avec le DHCP |
 | `OPENROUTER_API_KEY` | (obligatoire) | clé LLM OpenRouter |
 | `LLM_MODEL` | `openai/gpt-4o-mini` | LLM extraction + requête LightRAG |
 | `BRAIN_USER` / `BRAIN_PASSWORD` | `thierry` / aléatoire | compte admin Forgejo créé par `setup.sh` |
