@@ -11,7 +11,7 @@ Ce document est l'**ops manual** de la box ; l'état produit/décisions est dans
 | Matériel | Mac mini mi-2010 (`Macmini4,1`), Core 2 Duo P8600 2,4 GHz (x86_64, **sous x86-64-v2**) |
 | RAM | **1,7 Gi actuellement** — 16 Go DDR3 commandées, non montées (capot bottom, torx) |
 | Disque | SSD 240 Go. `/` = 232 Go (`lvextend -l +100%FREE` + `resize2fs` déjà appliqués), ~12 Go utilisés |
-| OS | Ubuntu Server 24.04.3 LTS, kernel 7.0.0, ext4 + LVM (`ubuntu-vg/ubuntu-lv`) |
+| OS | Ubuntu Server 24.04.3 LTS, kernel 6.8.0-149-generic, ext4 + LVM (`ubuntu-vg/ubuntu-lv`) |
 | Réseau | Ethernet `enp4s0f0` (networkd, **unmanaged par NetworkManager**), WiFi `wlp3s0b1` (NM, brcmsmac, disconnectée par défaut). Hostname `memory`, mDNS `memory.lan` |
 | IP | **DHCP** : `.105` → `.106` → `.107` à ce jour. Avant tout diagnostic, retrouver la box : `arp -a | grep c8:bc:c8` (MAC `c8:bc:c8:a3:45:73`) ou `dns-sd -B _ssh._tcp local.` |
 | Uptime | 4 j 17 h au 24/11, load ~0.0, stable |
@@ -23,7 +23,7 @@ Swap : `/swap.img` 2 Go (installateur) + `/swapfile` 4 Go (ajouté, fstab) — i
 | Quoi | Où | Qui |
 |---|---|---|
 | SSH admin | `ssh coeos@memory.lan` — **clé ED25519 de Sophie posée** dans `~/.ssh/authorized_keys` | Sophie/ops |
-| Mots de passe | `/home/coeos/.brain-credentials` (0600) : mot de passe système `coeos` (aléatoire final, ≠ `ulysse` qui était provisoire) et mot de passe Forgejo `thierry` | sur la box uniquement |
+| Mots de passe | `/home/coeos/.brain-credentials` (0600) : mot de passe système `coeos` (aléatoire final, ≠ `ulysse` qui était provisoire) et mot de passe Forgejo `thierry`. Le mot de passe Forgejo est aussi dans `~/coeos-brain/.env` (`BRAIN_PASSWORD`, 0600) et **en clair dans l'URL du remote** de `~/shared-memory/.git/config` (mode 664) | sur la box uniquement |
 | Forgejo web | http://memory.lan:3001 — user `thierry` (admin) ; git SSH port 2222, git HTTP basic auth | Thierry |
 | LightRAG webui/API | http://memory.lan:8767 (pas d'auth configurée — LAN) | Thierry |
 | Admin UI | http://memory.lan:8080 — **mode ouvert** (`ADMIN_OPEN=true`, pas de token) | Thierry |
@@ -34,6 +34,10 @@ Règle : ne jamais afficher un secret dans un output (une clé a déjà fuité v
 `ssh var=value` mal formé — écrire les fichiers localement et `scp`).
 
 ## 3. Ce qui est installé
+
+**Dépôt source** : `sophie/coeos-brain` sur la forge de Sophie
+(`ssh://git@192.168.86.141:2222/sophie/coeos-brain.git`). `~/coeos-brain` sur la box
+en est une copie rsync, sans `.git`.
 
 **Hôte** : Docker Engine 29.10 + compose v5.8 (dépôt apt officiel), `network-manager`
 (WiFi ; ethernet laissé à networkd via `/etc/NetworkManager/conf.d/99-brain-ethernet.conf`),
@@ -65,9 +69,9 @@ porte l'outillage, pas la mémoire. Ingestion : `scripts/rag_sync.py` avec
 ## 4. Opérations courantes
 
 ```bash
-# Déployer une nouvelle version (depuis le repo local sur la machine de Sophie)
+# Déployer une nouvelle version (depuis la racine d'un clone de sophie/coeos-brain)
 rsync -a --delete --exclude .git --exclude .env --exclude .admin-token \
-  /tmp/coeos-brain/ coeos@memory.lan:coeos-brain/
+  ./ coeos@memory.lan:coeos-brain/
 ssh coeos@memory.lan 'cd ~/coeos-brain && docker compose up -d --build'
 
 # Status / logs / restart
@@ -79,9 +83,17 @@ ssh coeos@memory.lan 'cd ~/coeos-brain && docker compose restart lightrag'
 ssh coeos@memory.lan 'cat ~/.brain-credentials'
 ```
 
-**Backup** = les volumes nommés `forgejo-data`, `lightrag-data`, `embedder-models`
-(dans `/var/lib/docker/volumes/`) + `~/coeos-brain/.env`. `docker compose stop`
-attend toujours la fin d'un ingest avant tout arrêt de LightRAG.
+**Backup** = les volumes `coeos-brain_forgejo-data` et `coeos-brain_lightrag-data`
+(dans `/var/lib/docker/volumes/`) + `~/coeos-brain/.env`. Le volume
+`coeos-brain_embedder-models` n'existe que si le profil `local-embedder` a été lancé
+(jamais sur cette box).
+
+Avant tout arrêt de LightRAG, **attendre soi-même** la fin de l'ingest : compose
+n'attend rien. Vérifier que `busy` vaut `false` :
+
+```bash
+curl -s http://memory.lan:8767/documents/pipeline_status
+```
 
 ## 5. Règles non négociables (rappel)
 
@@ -107,6 +119,7 @@ attend toujours la fin d'un ingest avant tout arrêt de LightRAG.
 - **rsync `--delete`** a effacé deux fois `.env` / `.admin-token` — les deux exclusions
   sont dans la commande ci-dessus, ne pas les oublier.
 - **DHCP** : l'IP a changé à chaque réinstall ; le mDNS `memory.lan` est la référence.
+  Exception encore en place : `BRAIN_HOST` dans `.env` porte une IP (voir §7).
 
 ## 7. Reste à faire
 
@@ -116,8 +129,16 @@ attend toujours la fin d'un ingest avant tout arrêt de LightRAG.
 3. **Chez Thierry** : brancher le mini, s'y connecter en Ethernet ou se poser à côté,
    ouvrir http://memory.lan:8080 → WiFi → scan → son réseau + mot de passe. Puis
    installer le client (hooks Coeos Memory + extension) selon §5 de
-   `docs/memoire-partagee-obsidian-claude.md`.
+   `docs/memoire-partagee-obsidian-claude.md` — ce fichier est dans le dépôt
+   `shared-memory` (sur la box : `~/shared-memory/docs/`), pas dans `coeos-brain`.
 4. **Interface LightRAG dédiée** : handoff produit à venir de Sophie (placeholder =
    webui embarquée LightRAG).
 5. Le `.env` du mini contient la clé de Sophie : **à ne pas oublier** quand la box
    partira chez Thierry (facturation OpenRouter).
+6. **`BRAIN_HOST=192.168.86.107` dans `.env`** : le compose en tire `ROOT_URL`,
+   `DOMAIN` et `SSH_DOMAIN` de Forgejo. L'IP changera chez Thierry. À passer à
+   `memory.lan` avant le départ, puis `docker compose up -d forgejo`. Non fait ;
+   effet sur Forgejo non testé. `.env.example` porte aussi une IP (`.106`).
+7. **Mot de passe Forgejo dans le remote du vault** : `~/shared-memory/.git/config`
+   (mode 664) contient l'URL `http://thierry:<mot de passe>@localhost:3001/...`.
+   À remplacer par un credential helper ou un remote SSH (port 2222).
