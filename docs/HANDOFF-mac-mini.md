@@ -1,6 +1,6 @@
 # Handoff complet — Mac mini « memory » (second brain de Thierry)
 
-État vérifié le 2026-11-24. Rédigé par l'agent de la session `shared-memory`.
+État vérifié le 2026-11-24 ; RAM, kernel, horloge et services revérifiés le 2026-11-27. Rédigé par l'agent de la session `shared-memory`.
 Ce document est l'**ops manual** de la box ; l'état produit/décisions est dans
 `docs/HANDOFF-new-coeos.md` (même dépôt).
 
@@ -9,14 +9,14 @@ Ce document est l'**ops manual** de la box ; l'état produit/décisions est dans
 | | |
 |---|---|
 | Matériel | Mac mini mi-2010 (`Macmini4,1`), Core 2 Duo P8600 2,4 GHz (x86_64, **sous x86-64-v2**) |
-| RAM | **1,7 Gi actuellement** — 16 Go DDR3 commandées, non montées (capot bottom, torx) |
+| RAM | **16 Go DDR3**, montées le 27/11 (15 Gi vus par l'OS, aucune erreur mémoire au boot). Détail des barrettes non lu : `dmidecode` demande sudo |
 | Disque | SSD 240 Go. `/` = 232 Go (`lvextend -l +100%FREE` + `resize2fs` déjà appliqués), ~12 Go utilisés |
-| OS | Ubuntu Server 24.04.3 LTS, kernel 6.8.0-149-generic, ext4 + LVM (`ubuntu-vg/ubuntu-lv`) |
+| OS | Ubuntu Server 24.04.3 LTS, kernel 6.8.0-151-generic au 27/11 (suit `unattended-upgrades`), ext4 + LVM (`ubuntu-vg/ubuntu-lv`) |
 | Réseau | Ethernet `enp4s0f0` (networkd, **unmanaged par NetworkManager**), WiFi `wlp3s0b1` (NM, brcmsmac, disconnectée par défaut). Hostname `memory`, mDNS `memory.local` (publié par avahi sur la box : marche sur tout réseau). `memory.lan` n'existe que chez Sophie, c'est le DNS de son routeur |
 | IP | **DHCP** : `.105` → `.106` → `.107` à ce jour. Avant tout diagnostic, retrouver la box : `arp -a | grep c8:bc:c8` (MAC `c8:bc:c8:a3:45:73`) ou `dns-sd -B _ssh._tcp local.` |
-| Uptime | 4 j 17 h au 24/11, load ~0.0, stable |
+| Uptime | redémarrée le 27/11 pour la RAM ; avant cela 4 j 17 h sans incident au 24/11 |
 
-Swap : `/swap.img` 2 Go (installateur) + `/swapfile` 4 Go (ajouté, fstab) — indispensable avec 1,7 Gi.
+Swap : `/swap.img` 2 Go (installateur) + `/swapfile` 4 Go (ajouté, fstab) — posé quand la box n'avait que 1,7 Gi, conservé.
 
 ## 2. Les accès
 
@@ -130,12 +130,21 @@ curl -s http://memory.local:8767/documents/pipeline_status
   `credential.http://localhost:3001.helper` dans `~/shared-memory/.git/config`, qui lit
   `BRAIN_PASSWORD` dans `~/coeos-brain/.env`. Si le mot de passe Forgejo change, mettre
   `.env` à jour : c'est la seule copie lue par git.
+- **L'horloge matérielle ne tient pas hors tension** : après la coupure du 27/11, la box
+  a démarré avec un RTC au 12 octobre, puis avec 1 j 47 min de retard (dernière heure
+  connue de `systemd-timesyncd`) tant qu'elle n'avait pas de réseau. Elle se remet à
+  l'heure seule dès qu'un serveur NTP est joignable. Sans réseau au démarrage, l'heure
+  est fausse : dates des commits Forgejo et des logs décalées, TLS vers OpenRouter à
+  risque. Cause probable, non vérifiée : pile du RTC morte.
+- **Câble Ethernet oublié = box invisible**, pas en panne : le 27/11 elle tournait
+  depuis 3 h sans réseau. Vérifier le câble avant tout diagnostic.
 - **Premier `ssh coeos@memory.local`** depuis une machine qui ne connaît que
   `memory.lan` : la clé d'hôte est redemandée (même box, nouveau nom).
 
 ## 7. Reste à faire
 
-1. **RAM 16 Go** : monter les 2×8 DDR3 (Sophie, physique).
+1. **Pile de l'horloge** : vérifier ou remplacer la pile du RTC (Sophie, physique), sinon
+   l'heure repart de travers à chaque coupure de courant chez Thierry (voir §6).
 2. **Clé OpenRouter de Thierry** : remplacer celle de Sophie dans `~/coeos-brain/.env`,
    puis `docker compose restart lightrag`.
 3. **Chez Thierry** : brancher le mini par câble Ethernet sur sa box internet (DHCP,

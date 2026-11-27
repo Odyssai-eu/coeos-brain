@@ -13,7 +13,7 @@ Session du 2026-11-16 → 2026-11-20. Donné par l'agent de la session
 - `scripts/rag_sync.py` + `scripts/settings.py` : repris de shared-memory (stdlib).
 
 **Mac mini de Thierry : `memory.local` = 192.168.86.107** (DHCP — l'IP a changé à chaque réinstall : .105 → .106 → .107).
-- Macmini4,1 (Core 2 Duo P8600, **sous x86-64-v2**), Ubuntu 24.04 sur **SSD 240 Go** (`/` = 232 Go après `lvextend -l +100%FREE` + resize2fs), **RAM encore 1,7 Gi — les 16 Go DDR3 commandées ne sont pas montées**.
+- Macmini4,1 (Core 2 Duo P8600, **sous x86-64-v2**), Ubuntu 24.04 sur **SSD 240 Go** (`/` = 232 Go après `lvextend -l +100%FREE` + resize2fs), **RAM 16 Go DDR3, montées le 2026-11-27** (1,7 Gi auparavant).
 - Accès : `ssh coeos@memory.local` (mdp provisoire connu de Sophie + **clé SSH de Sophie posée** — ne pas la casser). Credentials finaux (`coeos` système, `thierry` Forgejo) dans `/home/coeos/.brain-credentials` (0600, générés par l'agent, jamais affichés).
 - Services Docker (tous up, testés) : `brain-forgejo` (:3001/:2222), `brain-lightrag` (:8767), `brain-admin` (:8080). Code syncé par rsync depuis `/tmp/coeos-brain` local — **rsync toujours avec `--exclude .env --exclude .admin-token`** (deux wipe accidentels déjà arrivés).
 - Forgejo : user `thierry` (admin, `must_change_password` levé), dépôt `thierry/shared-memory` @ `c17af41`, clone de travail dans `~/shared-memory`.
@@ -50,7 +50,7 @@ Session du 2026-11-16 → 2026-11-20. Donné par l'agent de la session
 
 1. **Interface LightRAG dédiée du projet coeos-brain** — Sophie fournira le handoff « au moment voulu » ; la webui embarquée LightRAG est le placeholder. Contraintes : fork webui only, gateway FastAPI, pas de build lourd, mêmes conventions visuelles que l'admin UI existante.
 2. **P0 plan panel (sur la machine de Sophie, repo shared-memory)** : compile.py à l'arrêt depuis le 12/11 (échec contrôle fidélité, 23 jours non compilés, `auto_compile` off) ; index 59 Ko tronqué à 20 000 caractères par le hook (vrai plafond ~80-100 articles, pas 2 000). Critère : une question sur une session récente trouve sa réponse via `memory_search`.
-3. Monter la RAM 16 Go sur le mini (capot bottom, torx) — action physique de Sophie.
+3. ~~Monter la RAM 16 Go sur le mini~~ — fait le 2026-11-27, 16 Go vus par l'OS.
 4. Remplacer `OPENROUTER_API_KEY` par la clé de Thierry dans `~/coeos-brain/.env` du mini (puis `docker compose restart lightrag`).
 5. Chez Thierry : connexion WiFi via l'admin UI (:8080, mode ouvert), puis installation client (hooks Coeos Memory + extension) selon §5 de `docs/memoire-partagee-obsidian-claude.md`.
 6. Si le dépôt .141 évolue : resync vers le mini avec rsync (exclusions `.env`/`.admin-token`) puis `docker compose up -d --build`.
