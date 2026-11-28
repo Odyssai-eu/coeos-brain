@@ -57,6 +57,40 @@ services:
     ports:
       - "8767:8767"
 
+  postgres:
+    image: pgvector/pgvector:pg17
+    container_name: brain-postgres
+    restart: unless-stopped
+    shm_size: 1g
+    environment:
+      - POSTGRES_USER=brain
+      - POSTGRES_DB=brain
+      - POSTGRES_PASSWORD=${POSTGRES_PASSWORD:-brain}
+    volumes:
+      - postgres-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U brain -d brain"]
+      interval: 5s
+      retries: 10
+
+  gateway:
+    build: ./gateway
+    container_name: brain-gateway
+    restart: unless-stopped
+    user: "${BRAIN_UID:-1000}:${BRAIN_GID:-1000}"
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      - DATABASE_URL=postgresql://brain:${POSTGRES_PASSWORD:-brain}@postgres:5432/brain
+      - LIGHTRAG_URL=http://lightrag:8767
+      - WORKERS=${WORKERS:-1}
+    volumes:
+      - .:/brain:ro
+      - ${VAULT_DIR:?VAULT_DIR manquant dans .env}:/vault
+    ports:
+      - "80:8000"
+
   admin:
     build: ./admin
     container_name: brain-admin
@@ -79,3 +113,4 @@ volumes:
   forgejo-data:
   lightrag-data:
   embedder-models:
+  postgres-data:

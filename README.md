@@ -34,6 +34,8 @@ LightRAG. Toute modification de clé/modèle redémarre LightRAG.
 | lightrag | build `lightrag/` (lightrag-hku 1.4.16, numpy<2) | 8767 | mémoire sémantique + webui + API |
 | embedder | build `embedder/` (fastembed) | 8600 (interne) | option `--profile local-embedder`, hôtes modernes uniquement |
 | admin | build `admin/` (FastAPI + UI statique) | **8080** | administration de la box : WiFi, clés, modèles, services |
+| postgres | `pgvector/pgvector:pg17` | (interne) | base de la gateway : catalogue et file de travaux |
+| gateway | build `gateway/` (FastAPI) | **80** | porte d'entrée `POST /inbox` (fichier, URL, texte) |
 
 Par défaut, l'embedder est **OpenRouter** (`baai/bge-m3`, dim 1024 — même
 espace vectoriel que le bge-m3 local des corpus existants). Le Mac mini 2010
@@ -53,7 +55,7 @@ matériel tout le calcul lourd (embeddings + extraction) passe par OpenRouter.
 - **Jamais de redémarrage LightRAG pendant une extraction** (`pipeline_status
   .busy`) : le store est réécrit sans atomicité. Compose n'attend rien :
   vérifier soi-même que `busy` vaut `false` avant tout arrêt.
-- Données = les volumes `forgejo-data`, `lightrag-data`, `embedder-models`
+- Données = les volumes `forgejo-data`, `lightrag-data`, `embedder-models`, `postgres-data`
   (préfixés du nom du projet compose, ex. `coeos-brain_forgejo-data`).
   **Backup = copie de ces volumes**, rien d'autre.
 - `daily/` et `knowledge/` du vault sont dans `.gitignore` : la forge porte
@@ -69,6 +71,39 @@ de ce dépôt — un document nouveau ou modifié, jamais deux fois.
 MEMORY_LIGHTRAG_URL=http://localhost:8767 python3 scripts/rag_sync.py sync
 MEMORY_LIGHTRAG_URL=http://localhost:8767 python3 scripts/rag_sync.py status
 ```
+
+## Porte d'entrée
+
+La gateway accepte une entrée à la fois (fichier, URL ou texte) sur
+`http://<BRAIN_HOST>/inbox`. Elle répond 202 tout de suite ; la conversion en
+note Markdown et l'indexation dans LightRAG se font en arrière-plan.
+Formats de fichier : PDF (OCR si scan), DOCX, PPTX, PNG, JPG, WebP, MD, TXT, HTML.
+
+```bash
+# Fichier (multipart)
+curl -F "file=@rapport.pdf" -F "title=Rapport" http://<BRAIN_HOST>/inbox
+
+# URL (JSON)
+curl -H "Content-Type: application/json" \
+     -d '{"url": "https://example.com/article"}' http://<BRAIN_HOST>/inbox
+
+# Texte (JSON)
+curl -H "Content-Type: application/json" \
+     -d '{"text": "Une note a retenir", "title": "Ma note"}' http://<BRAIN_HOST>/inbox
+```
+
+Lire l'état d'une entrée (`id` renvoyé par la requête), lister les échecs,
+relancer une entrée en échec :
+
+```bash
+curl http://<BRAIN_HOST>/inbox/<id>
+curl "http://<BRAIN_HOST>/documents?status=failed"
+curl -X POST http://<BRAIN_HOST>/inbox/<id>/retry
+curl http://<BRAIN_HOST>/health
+```
+
+Avec `ADMIN_OPEN` différent de `true`, ajouter `-H "X-Admin-Token: <token>"`
+(contenu de `.admin-token`). Un fichier déjà reçu renvoie `"duplicate": true`.
 
 ## Mise à jour
 
@@ -86,3 +121,8 @@ docker compose up -d --build
 | `LLM_MODEL` | `openai/gpt-4o-mini` | LLM extraction + requête LightRAG |
 | `BRAIN_USER` / `BRAIN_PASSWORD` | `thierry` / aléatoire | compte admin Forgejo créé par `setup.sh` |
 | `VAULT_REPO` | `shared-memory` | nom du dépôt vault sur la forge |
+| `VAULT_DIR` | (obligatoire pour la gateway) | chemin absolu du vault sur l'hôte, monté sur `/vault` dans la gateway |
+| `POSTGRES_PASSWORD` | `brain` | mot de passe de Postgres ; la base n'est publiée sur aucun port |
+| `WORKERS` | `1` | nombre de workers de conversion et d'indexation de la gateway |
+| `OCR_MODEL` | (vide) | modèle vision pour l'OCR des scans et images ; vide = pas d'OCR |
+| `OCR_URL` | `https://openrouter.ai/api/v1` | adresse compatible OpenAI pour l'OCR |

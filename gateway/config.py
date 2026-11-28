@@ -1,0 +1,74 @@
+"""Reglages de la gateway : une seule source, lue a l usage.
+
+Les valeurs qui peuvent changer depuis l admin UI (cles, modeles) sont lues
+dans le .env du compose, monte en lecture seule sur /brain, a chaque appel :
+un changement de cle ne demande aucun redemarrage. L environnement du
+conteneur sert de repli.
+"""
+from __future__ import annotations
+
+import os
+from pathlib import Path
+
+BRAIN_DIR = Path(os.environ.get("BRAIN_DIR", "/brain"))
+VAULT_DIR = Path(os.environ.get("VAULT_DIR", "/vault"))
+ENV_FILE = BRAIN_DIR / ".env"
+TOKEN_FILE = BRAIN_DIR / ".admin-token"
+
+DATABASE_URL = os.environ.get(
+    "DATABASE_URL", "postgresql://brain:brain@postgres:5432/brain")
+LIGHTRAG_URL = os.environ.get("LIGHTRAG_URL", "http://lightrag:8767").rstrip("/")
+WORKERS = max(1, int(os.environ.get("WORKERS", "1")))
+MAX_UPLOAD_BYTES = int(os.environ.get("MAX_UPLOAD_BYTES", str(200 * 1024 * 1024)))
+MAX_DOWNLOAD_BYTES = int(os.environ.get("MAX_DOWNLOAD_BYTES", str(50 * 1024 * 1024)))
+DEFAULT_SPACE = "perso"
+
+PDF_SUFFIXES = {".pdf"}
+PANDOC_SUFFIXES = {".docx", ".pptx"}
+IMAGE_SUFFIXES = {".png", ".jpg", ".jpeg", ".webp"}
+TEXT_SUFFIXES = {".md", ".txt"}
+HTML_SUFFIXES = {".html", ".htm"}
+ALLOWED_SUFFIXES = (PDF_SUFFIXES | PANDOC_SUFFIXES | IMAGE_SUFFIXES
+                    | TEXT_SUFFIXES | HTML_SUFFIXES)
+
+
+def read_env() -> dict[str, str]:
+    env: dict[str, str] = {}
+    try:
+        lines = ENV_FILE.read_text(encoding="utf-8").splitlines()
+    except OSError:
+        return env
+    for line in lines:
+        if "=" in line and not line.lstrip().startswith("#"):
+            key, _, value = line.partition("=")
+            env[key.strip()] = value.strip()
+    return env
+
+
+def get(key: str, default: str = "") -> str:
+    """Valeur du .env du compose, sinon de l environnement, sinon `default`."""
+    return read_env().get(key) or os.environ.get(key) or default
+
+
+def open_mode() -> bool:
+    return get("ADMIN_OPEN") == "true"
+
+
+def admin_token() -> str | None:
+    try:
+        return TOKEN_FILE.read_text(encoding="utf-8").strip() or None
+    except OSError:
+        return None
+
+
+def ocr() -> dict[str, str]:
+    """Adresse compatible OpenAI pour l OCR. Sans modele nomme, pas d OCR."""
+    return {
+        "url": get("OCR_URL", "https://openrouter.ai/api/v1").rstrip("/"),
+        "model": get("OCR_MODEL"),
+        "key": get("OCR_API_KEY") or get("OPENROUTER_API_KEY"),
+    }
+
+
+def lightrag_api_key() -> str:
+    return get("LIGHTRAG_API_KEY")

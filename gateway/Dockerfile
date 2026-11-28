@@ -1,0 +1,17 @@
+FROM python:3.11-slim
+
+# poppler-utils : pdftotext, pdfinfo, pdftoppm (PDF et scans) ; pandoc : DOCX, PPTX.
+RUN apt-get update \
+ && apt-get install -y --no-install-recommends poppler-utils pandoc \
+ && rm -rf /var/lib/apt/lists/*
+RUN pip install --no-cache-dir fastapi "uvicorn[standard]" python-multipart \
+    "psycopg[binary,pool]" trafilatura
+
+# Le conteneur tourne sous l uid de l hote (fichiers du vault a son nom) :
+# cet uid n a pas de home dans l image, les outils ecrivent leurs caches dans /tmp.
+ENV HOME=/tmp PYTHONDONTWRITEBYTECODE=1
+
+COPY *.py /app/
+COPY tests /app/tests
+EXPOSE 8000
+CMD ["uvicorn", "app:app", "--host", "0.0.0.0", "--port", "8000", "--app-dir", "/app"]
