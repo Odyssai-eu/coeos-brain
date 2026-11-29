@@ -444,7 +444,15 @@ function loadLiens(){
     <div class="card" id="pincard"><h2>Bouton du navigateur</h2>
       <p class="dim">Chargement…</p></div>
     <div class="card" id="obscard"><h2>Obsidian</h2>
-      <p class="dim">Chargement…</p></div>`;
+      <p class="dim">Chargement…</p></div>
+    <div class="card"><h2>Sessions Claude Code</h2>
+      <div class="row"><span class="grow">Pour que chaque session Claude Code laisse seule son résumé dans le journal de la box.</span></div>
+      <ol class="steps">
+        <li>Dans le Terminal de l'ordinateur où tourne Claude Code, une fois :
+          <code class="cmd">curl -fsS http://${h}/install/claude-code | python3 -</code></li>
+        <li>Fermer et rouvrir les sessions Claude Code en cours.</li>
+      </ol>
+      <div class="msg dim">À la fin d'une session et avant chaque compaction, la fin de la conversation part vers la box, qui la résume avec le modèle de texte réglé dans Clés &amp; modèles. Pour retirer : la même commande suivie de <code>--uninstall</code>.</div></div>`;
   loadPin();
   loadObsidian();
 }

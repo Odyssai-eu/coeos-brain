@@ -46,7 +46,7 @@ STOPWORDS = set(
 )
 
 _REF_LINE = re.compile(r"^\[(\d+)\]\s+(\S.*)$")
-_CAPTURE_LOCK = threading.Lock()
+_CAPTURE_LOCK = threading.RLock()
 
 
 class ToolError(Exception):
@@ -369,6 +369,17 @@ def capture(content, source="chat"):
             return "Déjà dans la mémoire : rien n'a été ajouté."
         now = datetime.now().astimezone()
         day = now.strftime("%Y-%m-%d")
+        append_daily(f"### Capture ({now.strftime('%H:%M')}) — {clean_source}\n\n{text}\n\n", now)
+    return f"Ajouté à {day}.md ({len(text)} caractères)."
+
+
+def append_daily(block: str, when: datetime) -> str:
+    """Ajoute un bloc au journal du jour de `when`, cree avec son en-tete s il manque.
+    Rend le chemin du journal, relatif au vault. Une seule ecriture a la fois : les
+    captures de Claude et les resumes de session partagent ce verrou."""
+    day = when.strftime("%Y-%m-%d")
+    daily = config.VAULT_DIR / "daily"
+    with _CAPTURE_LOCK:
         daily.mkdir(parents=True, exist_ok=True)
         log_path = daily / f"{day}.md"
         if not log_path.exists():
@@ -376,7 +387,6 @@ def capture(content, source="chat"):
                 f"# Daily Log: {day}\n\n## Sessions\n\n## Memory Maintenance\n\n",
                 encoding="utf-8",
             )
-        entry = f"### Capture ({now.strftime('%H:%M')}) — {clean_source}\n\n{text}\n\n"
         with open(log_path, "a", encoding="utf-8") as handle:
-            handle.write(entry)
-    return f"Ajouté à {day}.md ({len(text)} caractères)."
+            handle.write(block)
+    return f"daily/{day}.md"

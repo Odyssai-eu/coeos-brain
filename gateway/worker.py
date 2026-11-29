@@ -234,9 +234,32 @@ def _write_bytes(rel: str, data: bytes) -> None:
     target.write_bytes(data)
 
 
+def process_session(doc: dict) -> None:
+    """Fin de conversation : le modele de texte en tire une entree de journal, ou
+    juge qu il n y a rien a retenir. Pas de note, pas d index : le journal suffit."""
+    import db
+    import sessions
+
+    meta = doc.get("meta") if isinstance(doc.get("meta"), dict) else {}
+    context = str(meta.get("context") or "")
+    if not context.strip():
+        raise RuntimeError("session : conversation absente, a renvoyer depuis le poste")
+    entry = sessions.summarize(context)
+    daily = None
+    if entry is not None:
+        # L heure de l entree est celle de l arrivee de la session, pas du resume.
+        when: datetime = doc["created_at"].astimezone()
+        daily = sessions.write_entry(entry, when, str(meta.get("project") or "session"))
+    db.finish_session(str(doc["id"]), "entry" if entry is not None else "nothing", daily)
+
+
 def process(doc: dict) -> None:
     import convert
     import db
+
+    if doc["kind"] == "session":
+        process_session(doc)
+        return
 
     doc_id = str(doc["id"])
     space = doc["space"]

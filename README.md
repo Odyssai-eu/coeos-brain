@@ -116,6 +116,30 @@ repris par la carte « Vault » de l'onglet État.
 À savoir : un document retiré disparaît du vault et de l'index, mais reste dans
 l'historique git de la forge et des clones.
 
+## Sessions Claude Code
+
+Une règle : **le poste envoie la fin de la conversation, la box la résume dans le
+journal**. Un hook de Claude Code (`SessionEnd`, `PreCompact`) poste la fin du
+fichier de session sur `POST /sessions` ; la gateway (`gateway/sessions.py`) en
+extrait les 30 derniers échanges (15 000 caractères au plus) et les inscrit dans
+la file des documents avec le type `session`. Le worker demande une entrée de
+journal au modèle de texte (rôle `llm` des réglages, celui de LightRAG) et
+l'ajoute à `daily/AAAA-MM-JJ.md` ; « rien à retenir » ne laisse aucune entrée.
+La conversation quitte la base une fois résumée. Un échec (modèle injoignable,
+crédit épuisé) laisse la session en `failed`, relançable comme un document.
+
+Le hook et son installeur sont servis par la box (`gateway/static/`), sans
+aucune dépendance sur le poste (Python 3.9, bibliothèque standard) :
+
+```bash
+curl -fsS http://memory.local/install/claude-code | python3 -
+```
+
+L'installeur écrit `~/.coeos/capture.py` et `~/.coeos/config.json`, puis ajoute
+deux hooks à `~/.claude/settings.json` (sauvegarde horodatée, rien d'autre n'est
+touché). `--uninstall` retire le tout, `--token` règle le jeton d'une box qui en
+demande un. Le journal des envois est `~/.coeos/capture.log`.
+
 ## Porte d'entrée
 
 La gateway accepte une entrée à la fois (fichier, URL ou texte) sur

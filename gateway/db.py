@@ -12,6 +12,7 @@ from typing import Any
 
 import psycopg
 from psycopg.rows import dict_row
+from psycopg.types.json import Jsonb
 from psycopg_pool import ConnectionPool
 
 import config
@@ -29,7 +30,7 @@ _SCHEMA = [
       id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
       space_id int NOT NULL REFERENCES spaces(id),
       sha256 text NOT NULL,
-      kind text NOT NULL CHECK (kind IN ('file','url','text')),
+      kind text NOT NULL CHECK (kind IN ('file','url','text','session')),
       origin text NOT NULL,
       title text NOT NULL,
       status text NOT NULL DEFAULT 'queued'
@@ -61,6 +62,20 @@ _SCHEMA = [
         ALTER TABLE documents DROP CONSTRAINT IF EXISTS documents_status_check;
         ALTER TABLE documents ADD CONSTRAINT documents_status_check
           CHECK (status IN ('queued','processing','done','failed','deleting'));
+      END IF;
+    END $$""",
+    # Meme chose pour kind : 'session' (fin de conversation a resumer dans le journal).
+    """DO $$
+    BEGIN
+      IF NOT EXISTS (
+        SELECT 1 FROM pg_constraint
+         WHERE conname = 'documents_kind_check'
+           AND conrelid = 'documents'::regclass
+           AND position('session' in pg_get_constraintdef(oid)) > 0
+      ) THEN
+        ALTER TABLE documents DROP CONSTRAINT IF EXISTS documents_kind_check;
+        ALTER TABLE documents ADD CONSTRAINT documents_kind_check
+          CHECK (kind IN ('file','url','text','session'));
       END IF;
     END $$""",
 ]
@@ -176,18 +191,19 @@ def find(space: str, sha256: str) -> dict | None:
 
 
 def enqueue(space: str, kind: str, origin: str, title: str, sha256: str,
-            original_path: str | None = None) -> tuple[dict, bool]:
+            original_path: str | None = None,
+            meta: dict | None = None) -> tuple[dict, bool]:
     """Ajoute une entrée en file. Doublon (space, sha256) : ligne existante, False."""
     with pool().connection() as conn:
         sp = conn.execute("SELECT id FROM spaces WHERE slug = %s", (space,)).fetchone()
         if sp is None:
             raise KeyError(space)
         inserted = conn.execute(
-            """INSERT INTO documents (space_id, sha256, kind, origin, title, original_path)
-               VALUES (%s, %s, %s, %s, %s, %s)
+            """INSERT INTO documents (space_id, sha256, kind, origin, title, original_path, meta)
+               VALUES (%s, %s, %s, %s, %s, %s, %s)
                ON CONFLICT (space_id, sha256) DO NOTHING
                RETURNING id""",
-            (sp["id"], sha256, kind, origin, title, original_path),
+            (sp["id"], sha256, kind, origin, title, original_path, Jsonb(meta or {})),
         ).fetchone()
         if inserted is not None:
             row = _one(conn, "WHERE d.id = %s", (inserted["id"],))
@@ -270,6 +286,22 @@ def finish(doc_id: str, rag_track: str | None = None) -> None:
                       updated_at = now()
                 WHERE id = %s""",
             (rag_track, uid),
+        )
+
+
+def finish_session(doc_id: str, outcome: str, daily: str | None) -> None:
+    """Clot une session resumee : le texte de la conversation quitte la base, il ne
+    reste que l issue ('entry' ou 'nothing') et le journal ou l entree a ete ecrite."""
+    uid = _uid_or_raise(doc_id)
+    with pool().connection() as conn:
+        conn.execute(
+            """UPDATE documents
+                  SET status = 'done',
+                      locked_at = NULL,
+                      meta = (meta - 'context') || %s,
+                      updated_at = now()
+                WHERE id = %s""",
+            (Jsonb({"outcome": outcome, "daily": daily}), uid),
         )
 
 

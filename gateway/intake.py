@@ -172,3 +172,22 @@ async def from_page(url: str, html: str, title: str | None, space: str) -> dict:
     await run_in_threadpool(_write_atomic, config.VAULT_DIR / rel,
                             html.encode("utf-8"))
     return await _enqueue_stored(space, "url", url, title or url, sha, rel)
+
+
+async def from_session(context: str, meta: dict, space: str) -> dict:
+    """Fin de conversation envoyee par un hook : inscrite en file pour etre resumee
+    dans le journal. Le texte voyage dans `meta` (il quitte la base une fois resume) :
+    ce n est pas un document, rien n est range dans le vault a ce stade.
+
+    Cle de doublon : le texte lui-meme. Deux hooks qui envoient la meme fin de
+    conversation (compaction puis fermeture sans nouvel echange) ne font qu une entree.
+    """
+    sha = hashlib.sha256(("session:" + context).encode("utf-8")).hexdigest()
+    projet = str(meta.get("project") or "session")
+    origine = str(meta.get("session_id") or "unknown")
+    try:
+        row, created = await run_in_threadpool(
+            db.enqueue, space, "session", origine, f"Session {projet}", sha, None, meta)
+    except KeyError:
+        raise HTTPException(404, f"espace inconnu : {space}")
+    return _accepted(row, created)

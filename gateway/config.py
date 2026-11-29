@@ -18,6 +18,7 @@ TOKEN_FILE = BRAIN_DIR / ".admin-token"
 SETTINGS_FILE = BRAIN_DIR / "runtime" / "settings.json"
 CLIP_TOKEN_FILE = BRAIN_DIR / "runtime" / "clip-token"
 MAX_CLIP_BYTES = int(os.environ.get("MAX_CLIP_BYTES", str(20 * 1024 * 1024)))
+MAX_SESSION_BYTES = int(os.environ.get("MAX_SESSION_BYTES", str(20 * 1024 * 1024)))
 
 DATABASE_URL = os.environ.get(
     "DATABASE_URL", "postgresql://brain:brain@postgres:5432/brain")
@@ -80,6 +81,30 @@ def settings() -> dict:
     except (OSError, ValueError):
         return {}
     return data if isinstance(data, dict) else {}
+
+
+def llm() -> dict[str, str]:
+    """Adresse compatible OpenAI du modele de texte : le role « llm » des reglages de
+    l admin (un fournisseur + un modele), celui qui sert deja a LightRAG. Les variables
+    du .env ne servent qu avant la premiere ecriture des reglages.
+    """
+    data = settings()
+    roles = data.get("roles")
+    role = roles.get("llm") if isinstance(roles, dict) else None
+    if isinstance(role, dict):
+        for provider in data.get("providers") or []:
+            if isinstance(provider, dict) and provider.get("id") == role.get("provider"):
+                key = str(provider.get("key") or "")
+                return {
+                    "url": str(provider.get("url") or "").rstrip("/"),
+                    "model": str(role.get("model") or ""),
+                    "key": "" if key == "none" else key,
+                }
+    return {
+        "url": "https://openrouter.ai/api/v1",
+        "model": get("LLM_MODEL"),
+        "key": get("OPENROUTER_API_KEY"),
+    }
 
 
 def ocr() -> dict[str, str]:

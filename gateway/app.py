@@ -19,6 +19,7 @@ import db
 import clip
 import intake
 import mcp_http
+import sessions
 import vaultsync
 import worker
 from hostcheck import host_refusal
@@ -56,6 +57,9 @@ def _serialize(row: dict) -> dict:
             valeur = str(valeur)
         elif isinstance(valeur, datetime):
             valeur = valeur.isoformat()
+        elif cle == "meta" and isinstance(valeur, dict) and "context" in valeur:
+            # Session en attente de resume : la conversation ne sort pas par l API.
+            valeur = {k: v for k, v in valeur.items() if k != "context"}
         out[cle] = valeur
     return out
 
@@ -93,13 +97,16 @@ app = FastAPI(title="brain-gateway", docs_url=None, redoc_url=None,
               lifespan=lifespan)
 app.include_router(mcp_http.router)
 app.include_router(clip.router)
+app.include_router(sessions.router)
 
 
 @app.middleware("http")
 async def auth(request: Request, call_next):
     # /clip (bouton du navigateur) s authentifie par son propre jeton : une
-    # fenetre ouverte par un favori ne peut pas envoyer d en-tete.
-    if request.url.path in ("/health", "/clip") or config.open_mode():
+    # fenetre ouverte par un favori ne peut pas envoyer d en-tete. /install/ sert
+    # l installeur du poste et son hook : des scripts publics, sans secret.
+    if (request.url.path in ("/health", "/clip")
+            or request.url.path.startswith("/install/") or config.open_mode()):
         return await call_next(request)
     attendu = config.admin_token()
     if attendu is None:
