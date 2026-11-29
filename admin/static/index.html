@@ -364,7 +364,7 @@ async function loadModels(role){
     if (CFG.providers[CFG.roles[role].pi] !== p) return;   // le choix a changé entre-temps
     list.innerHTML = MODELS[key].map(m => `<option value="${esc(m)}"></option>`).join('');
     hint.textContent = MODELS[key].length+' modèles proposés, par ordre alphabétique. Choisir dans la liste ou coller un nom.';
-  } catch(e){ hint.textContent = 'Liste indisponible ('+e.message+'). Coller le nom du modèle.'; }
+  } catch(e){ hint.textContent = e.message+' Coller le nom du modèle.'; }
 }
 
 async function saveConfig(){
