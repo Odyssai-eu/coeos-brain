@@ -17,6 +17,7 @@ from datetime import datetime
 import config
 import db
 import clip
+import home
 import intake
 import mcp_http
 import sessions
@@ -37,9 +38,35 @@ log = logging.getLogger("gateway")
 STATUSES = ("queued", "processing", "done", "failed", "deleting")
 DB_ESSAIS = 30
 DB_ATTENTE = 2
+# Chemins servis sans jeton : pages statiques, sans secret (/clip a son propre jeton).
+PUBLIC_PATHS = ("/", "/health", "/clip")
 
 
 # ---------------------------------------------------------------- utilitaires
+def _local_only(request: Request) -> None:
+    """Refuse (403) une ecriture adressee a un nom etranger a la box (DNS rebinding)
+    ou envoyee par une page web d une autre origine. Sans cela, en mode ouvert, un
+    site quelconque ouvert sur un poste du reseau pourrait ecrire dans la memoire."""
+    refus = host_refusal(request.headers.get("host"), request.headers.get("origin"),
+                         config.get("BRAIN_HOST"))
+    if refus is not None:
+        raise HTTPException(403, refus)
+
+
+def _statuts(valeur: str | None) -> list[str] | None:
+    """Statuts demandes, separes par des virgules ; None si aucun (pas de filtre)."""
+    if valeur is None:
+        return None
+    statuts: list[str] = []
+    for brut in valeur.split(","):
+        nom = brut.strip()
+        if not nom or nom in statuts:
+            continue
+        if nom not in STATUSES:
+            raise HTTPException(400, f"statut inconnu : {nom}")
+        statuts.append(nom)
+    return statuts or None
+
 def _text_field(value: object) -> str | None:
     """Champ texte nettoye, ou None si absent, vide, ou pas une chaine (fichier)."""
     if isinstance(value, str) and value.strip():
@@ -98,6 +125,7 @@ app = FastAPI(title="brain-gateway", docs_url=None, redoc_url=None,
 app.include_router(mcp_http.router)
 app.include_router(clip.router)
 app.include_router(sessions.router)
+app.include_router(home.router)
 
 
 @app.middleware("http")
@@ -105,7 +133,7 @@ async def auth(request: Request, call_next):
     # /clip (bouton du navigateur) s authentifie par son propre jeton : une
     # fenetre ouverte par un favori ne peut pas envoyer d en-tete. /install/ sert
     # l installeur du poste et son hook : des scripts publics, sans secret.
-    if (request.url.path in ("/health", "/clip")
+    if (request.url.path in PUBLIC_PATHS
             or request.url.path.startswith("/install/") or config.open_mode()):
         return await call_next(request)
     attendu = config.admin_token()
@@ -132,6 +160,7 @@ def health() -> dict:
 
 @app.post("/inbox", status_code=202)
 async def inbox_create(request: Request) -> dict:
+    _local_only(request)
     if "application/json" in request.headers.get("content-type", "").lower():
         try:
             champs = await request.json()
@@ -176,14 +205,15 @@ def inbox_get(doc_id: str) -> dict:
 
 
 @app.post("/inbox/{doc_id}/retry")
-def inbox_retry(doc_id: str) -> dict:
+def inbox_retry(doc_id: str, request: Request) -> dict:
+    _local_only(request)
     row = db.get(doc_id)
     if row is None:
         raise HTTPException(404, "entree inconnue")
     if row["status"] != "failed":
-        raise HTTPException(409, "seule une entree en echec peut etre relancee")
+        raise HTTPException(409, "Seul un document en échec peut être relancé.")
     if not db.retry(doc_id):
-        raise HTTPException(409, "entree deja relancee ou en cours de traitement")
+        raise HTTPException(409, "Document déjà relancé ou en cours de traitement.")
     return {"id": str(row["id"]), "status": "queued"}
 
 
@@ -194,28 +224,23 @@ def inbox_delete(doc_id: str, request: Request) -> dict:
     La suppression est un etat de la file (deleting) : LightRAG supprime en
     arriere-plan et refuse quand il est occupe, le worker repasse jusqu au bout.
     """
-    refus = host_refusal(request.headers.get("host"), request.headers.get("origin"),
-                         config.get("BRAIN_HOST"))
-    if refus is not None:
-        raise HTTPException(403, refus)
+    _local_only(request)
     if db.get(doc_id) is None:
         raise HTTPException(404, "entree inconnue")
     row = db.mark_deleting(doc_id)
     if row is None:
         raise HTTPException(
-            409, "document en cours de traitement : reessayer dans un instant")
+            409, "Document en cours de traitement : réessayer dans un instant.")
     return {"id": str(row["id"]), "status": row["status"], "title": row["title"]}
 
 
 @app.get("/documents")
 def documents(status: str | None = None, space: str | None = None,
               limit: int = 50, offset: int = 0) -> dict:
-    status = status or None
+    statuts = _statuts(status)
     space = space or None
-    if status is not None and status not in STATUSES:
-        raise HTTPException(400, f"statut inconnu : {status}")
     limit = min(max(limit, 1), 200)
     offset = max(offset, 0)
-    lignes = db.list_documents(status=status, space=space, limit=limit,
+    lignes = db.list_documents(status=statuts, space=space, limit=limit,
                                offset=offset)
     return {"items": [_serialize(r) for r in lignes], "counts": db.counts()}

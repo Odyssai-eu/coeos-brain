@@ -222,13 +222,18 @@ def get(doc_id: str) -> dict | None:
         return _one(conn, "WHERE d.id = %s", (uid,))
 
 
-def list_documents(status: str | None = None, space: str | None = None,
+def list_documents(status: str | list[str] | tuple[str, ...] | None = None,
+                   space: str | None = None,
                    limit: int = 50, offset: int = 0) -> list[dict]:
+    """Documents les plus recents d'abord. status : un statut, une liste de statuts
+    (None ou liste vide : pas de filtre)."""
     clauses: list[str] = []
     params: list[Any] = []
-    if status is not None:
-        clauses.append("d.status = %s")
-        params.append(status)
+    if isinstance(status, str):
+        status = [status]
+    if status:
+        clauses.append("d.status = ANY(%s)")
+        params.append(list(status))
     if space is not None:
         clauses.append("s.slug = %s")
         params.append(space)

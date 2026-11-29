@@ -186,6 +186,16 @@ lu en mémoire ne doit pas pouvoir faire effacer des documents.
 Avec `ADMIN_OPEN` différent de `true`, ajouter `-H "X-Admin-Token: <token>"`
 (contenu de `.admin-token`). Un fichier déjà reçu renvoie `"duplicate": true`.
 
+## Page des documents
+
+`http://<BRAIN_HOST>/` (port 80) ouvre la page pour déposer des fichiers, coller une
+adresse ou une note, suivre leur traitement, relancer un échec et retirer un
+document. Elle n'ajoute aucune route : elle appelle `/inbox` et `/documents`. En
+mode à jeton, elle demande le jeton de la box, le garde dans le navigateur et
+l'envoie en `X-Admin-Token`. Les écritures (`POST /inbox`, relance, retrait)
+refusent une requête qui ne vient pas du réseau local ou d'une page d'une autre
+origine. La page elle-même se charge sans jeton, comme `/health`.
+
 ## Mémoire pour les harness (MCP)
 
 La même gateway sert un serveur MCP sur `http://<BRAIN_HOST>/mcp` (HTTP, sans

@@ -1,0 +1,779 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Mémoire : documents</title>
+<style nonce="__NONCE__">
+:root { --bg:#0f1216; --card:#171c22; --line:#242c35; --txt:#dde3ea;
+        --dim:#8a94a0; --accent:#4da3ff; --ok:#3fb96f; --ko:#d9534f; }
+* { box-sizing:border-box; }
+[hidden] { display:none !important; }
+body { margin:0; background:var(--bg); color:var(--txt);
+       font:14px/1.5 -apple-system,"Segoe UI",Roboto,sans-serif; }
+header { padding:14px 20px; border-bottom:1px solid var(--line); display:flex;
+         gap:14px; align-items:center; justify-content:space-between; flex-wrap:wrap; }
+h1 { font-size:16px; margin:0; }
+h2 { font-size:13px; text-transform:uppercase; letter-spacing:.06em; color:var(--dim);
+     margin:0 0 10px; font-weight:600; }
+main { max-width:820px; margin:0 auto; padding:20px; }
+.card { background:var(--card); border:1px solid var(--line); border-radius:8px;
+        padding:14px 16px; margin-bottom:14px; }
+.dim { color:var(--dim); }
+.meta { font-size:12px; color:var(--dim); overflow-wrap:anywhere; }
+.banner { background:rgba(217,83,79,.12); border:1px solid rgba(217,83,79,.4);
+          color:var(--ko); border-radius:6px; padding:8px 12px; margin-bottom:14px; font-size:13px; }
+#tokenbar { display:flex; gap:8px; align-items:center; flex-wrap:wrap; margin-bottom:14px; }
+input[type=password], textarea { background:#0d1117; border:1px solid var(--line); color:var(--txt);
+       border-radius:6px; padding:7px 9px; font:inherit; font-size:13px; }
+#tokeninput { flex:1 1 220px; max-width:360px; }
+textarea { width:100%; resize:vertical; }
+button { font:inherit; font-size:13px; white-space:nowrap; cursor:pointer; border-radius:6px;
+         padding:7px 12px; }
+button.act { background:var(--accent); color:#06121f; border:none; font-weight:600; padding:7px 14px; }
+button.ghost { background:none; color:var(--txt); border:1px solid var(--line); padding:6px 12px; }
+button.danger { color:var(--ko); border-color:var(--ko); }
+button.ghost[aria-pressed="true"] { color:var(--accent); border-color:var(--accent); }
+button:disabled { opacity:.5; cursor:default; }
+button:active:not(:disabled) { transform:translateY(1px); }
+:focus-visible { outline:2px solid var(--accent); outline-offset:2px; }
+a.ghostlink { color:var(--accent); border:1px solid var(--line); padding:6px 12px;
+              border-radius:6px; text-decoration:none; white-space:nowrap; font-size:13px; }
+.msg { font-size:12px; }
+.msg.ko { color:var(--ko); }
+.drop { border:1px dashed var(--line); border-radius:8px; padding:26px 16px; text-align:center;
+        margin-bottom:12px; }
+.drop.on { border-color:var(--accent); }
+.drop p { margin:0 0 10px; }
+.drop .hint { font-size:12px; color:var(--dim); margin:10px 0 0; }
+.compose { display:flex; gap:8px; align-items:flex-end; flex-wrap:wrap; }
+.compose textarea { flex:1 1 260px; }
+.sr-only { position:absolute; width:1px; height:1px; overflow:hidden; clip:rect(0 0 0 0);
+           white-space:nowrap; margin:-1px; border:0; padding:0; }
+.sends { list-style:none; margin:14px 0 0; padding:0; }
+.foot { text-align:right; margin:8px 0 0; }
+.list { list-style:none; margin:0; padding:0; }
+.row { display:flex; gap:10px; align-items:center; padding:9px 0; border-bottom:1px solid var(--line); }
+.row:last-child { border-bottom:none; }
+.row .grow { flex:1 1 0; min-width:0; }
+.head { display:flex; gap:8px; align-items:center; min-width:0; }
+.ttl { display:block; flex:1 1 auto; min-width:0; overflow:hidden; text-overflow:ellipsis;
+       white-space:nowrap; }
+a.ttl { color:var(--txt); text-decoration:none; }
+a.ttl:hover { color:var(--accent); }
+.err { color:var(--ko); font-size:12px; margin-top:4px; overflow-wrap:anywhere; white-space:pre-wrap; }
+.acts { display:flex; gap:6px; align-items:center; flex-wrap:wrap; justify-content:flex-end; flex:none; }
+.pill { font-size:11px; padding:2px 8px; border-radius:99px; white-space:nowrap; flex:none; }
+.up { background:rgba(63,185,111,.15); color:var(--ok); }
+.down { background:rgba(217,83,79,.15); color:var(--ko); }
+.idle { background:rgba(138,148,160,.15); color:var(--dim); }
+.busy { background:rgba(77,163,255,.15); color:var(--accent); }
+.filters { display:flex; gap:6px; flex-wrap:wrap; margin-bottom:12px; }
+.n { margin-left:4px; color:var(--dim); }
+.n.ko { color:var(--ko); }
+.pager { display:flex; justify-content:space-between; align-items:center; gap:10px;
+         flex-wrap:wrap; margin-top:12px; }
+.skel { display:block; height:12px; border-radius:6px; background:var(--line); width:45%; margin:6px 0; }
+.skel.w2 { width:70%; }
+.sbar { display:flex; gap:8px; align-items:center; min-width:160px; flex:none; }
+progress { flex:1; width:100%; height:6px; -webkit-appearance:none; appearance:none;
+           border:none; border-radius:3px; background:var(--line); overflow:hidden; }
+progress::-webkit-progress-bar { background:var(--line); border-radius:3px; }
+progress::-webkit-progress-value { background:var(--accent); border-radius:3px; }
+progress::-moz-progress-bar { background:var(--accent); border-radius:3px; }
+.st { font-size:12px; flex:none; white-space:nowrap; }
+.st.ok { color:var(--ok); }
+.st.ko { color:var(--ko); }
+@media (max-width:600px) {
+  .row { flex-wrap:wrap; }
+  .row .grow { flex-basis:100%; }
+  .acts { justify-content:flex-start; }
+  .sbar { min-width:0; width:100%; }
+}
+@media (prefers-reduced-motion: reduce) {
+  * { transition:none !important; animation:none !important; }
+}
+</style>
+</head>
+<body>
+<header>
+  <h1>Mémoire <span id="host" class="dim"></span></h1>
+  <a id="admin" class="ghostlink">Administration</a>
+</header>
+<main>
+  <div id="banner" class="banner" role="status" hidden></div>
+
+  <div id="tokenbar" hidden>
+    <input id="tokeninput" type="password" placeholder="Jeton de la box"
+           aria-label="Jeton de la box" autocomplete="off">
+    <button type="button" class="ghost" id="tokensave">Enregistrer</button>
+    <span id="tokenmsg" class="msg" role="status"></span>
+  </div>
+
+  <section class="card" aria-labelledby="h-depot">
+    <h2 id="h-depot">Déposer</h2>
+    <div class="drop" id="drop">
+      <p>Glisser des fichiers ici</p>
+      <button type="button" class="ghost" id="pick">Choisir des fichiers</button>
+      <input type="file" id="file" multiple accept="__ACCEPT__" class="sr-only"
+             tabindex="-1" aria-hidden="true">
+      <p class="hint">PDF, Word, PowerPoint, images, Markdown, texte, HTML. __MAX_MB__ Mo au plus par fichier.</p>
+    </div>
+    <div class="compose">
+      <textarea id="text" rows="2" placeholder="Coller une adresse web ou écrire une note"
+                aria-label="Adresse web ou note"></textarea>
+      <button type="button" class="act" id="send" disabled>Mémoriser</button>
+    </div>
+    <ul id="sends" class="sends" aria-live="polite" hidden></ul>
+    <p class="foot"><button type="button" class="ghost" id="clear" hidden>Effacer la liste</button></p>
+  </section>
+
+  <section class="card" aria-labelledby="h-docs">
+    <h2 id="h-docs">Documents</h2>
+    <div class="filters" id="filters" role="group" aria-label="Filtrer les documents"></div>
+    <p id="empty" class="dim" hidden></p>
+    <ul id="docs" class="list" aria-label="Liste des documents" hidden></ul>
+    <nav class="pager" id="pager" aria-label="Pages" hidden>
+      <button type="button" class="ghost" id="prev">Précédents</button>
+      <span id="pageinfo" class="dim"></span>
+      <button type="button" class="ghost" id="next">Suivants</button>
+    </nav>
+  </section>
+</main>
+<script nonce="__NONCE__">
+(function () {
+'use strict';
+
+const $ = (s) => document.querySelector(s);
+const PAGE = 50;
+const ACCEPT = '__ACCEPT__'.split(',').filter(Boolean);
+const MAX_MB = __MAX_MB__;
+const OFFLINE = 'La box ne répond pas. Nouvel essai automatique.';
+const FILTERS = [
+  {key: '', label: 'Tous', statuses: ['queued', 'processing', 'done', 'failed', 'deleting']},
+  {key: 'queued,processing,deleting', label: 'En cours', statuses: ['queued', 'processing', 'deleting']},
+  {key: 'done', label: 'Prêts', statuses: ['done']},
+  {key: 'failed', label: 'Échecs', statuses: ['failed'], alert: true},
+];
+
+// Un seul objet d'état. Le DOM est reconstruit depuis lui, jamais l'inverse.
+const S = {
+  token: '',
+  filter: '',
+  offset: 0,
+  counts: {},
+  items: [],
+  sig: '',
+  loaded: false,
+  listBusy: false,
+  listAgain: false,
+  timer: null,
+  netDown: false,
+  confirmId: null,
+  rowMsg: {},
+  busy: {},
+  focusId: null,
+  focusRole: null,
+  queue: [],
+  running: false,
+};
+
+const el = {
+  host: $('#host'), admin: $('#admin'), banner: $('#banner'),
+  tokenbar: $('#tokenbar'), tokeninput: $('#tokeninput'), tokensave: $('#tokensave'),
+  tokenmsg: $('#tokenmsg'), drop: $('#drop'), pick: $('#pick'), file: $('#file'),
+  text: $('#text'), send: $('#send'), sends: $('#sends'), clear: $('#clear'),
+  filters: $('#filters'), empty: $('#empty'), docs: $('#docs'), pager: $('#pager'),
+  prev: $('#prev'), next: $('#next'), pageinfo: $('#pageinfo'),
+};
+
+// Assistant de construction : aucun HTML brut, seulement des noeuds et du texte.
+function h(tag, attrs, ...kids) {
+  const node = document.createElement(tag);
+  for (const k of Object.keys(attrs || {})) {
+    const v = attrs[k];
+    if (v === undefined || v === null || v === false) continue;
+    if (k === 'on') {
+      for (const ev of Object.keys(v)) node.addEventListener(ev, v[ev]);
+    } else if (k === 'text') {
+      node.textContent = String(v);
+    } else if (k === 'class') {
+      node.className = String(v);
+    } else {
+      node.setAttribute(k, v === true ? '' : String(v));
+    }
+  }
+  for (const c of kids.flat()) {
+    if (c === null || c === undefined || c === false) continue;
+    node.append(c instanceof Node ? c : document.createTextNode(String(c)));
+  }
+  return node;
+}
+
+function isHttp(u) { return typeof u === 'string' && /^https?:\/\//i.test(u); }
+
+function hostOf(u) {
+  try { return new URL(u).hostname || u; } catch (e) { return u || ''; }
+}
+
+function fmtSize(n) {
+  if (n < 1024) return n + ' o';
+  if (n < 1048576) return Math.round(n / 1024) + ' Ko';
+  return (n / 1048576).toFixed(1).replace('.', ',') + ' Mo';
+}
+
+function when(iso) {
+  const t = Date.parse(iso);
+  if (isNaN(t)) return '';
+  const d = Date.now() - t;
+  if (d < 60000) return 'à l’instant';
+  if (d < 3600000) return 'il y a ' + Math.floor(d / 60000) + ' min';
+  if (d < 86400000) return 'il y a ' + Math.floor(d / 3600000) + ' h';
+  return new Date(t).toLocaleDateString('fr-FR', {day: 'numeric', month: 'short', year: 'numeric'});
+}
+
+function fullDate(iso) {
+  const t = Date.parse(iso);
+  return isNaN(t) ? '' : new Date(t).toLocaleString('fr-FR');
+}
+
+function stateOf(doc) {
+  if (doc.status === 'queued') return ['idle', 'En attente'];
+  if (doc.status === 'processing') return ['busy', 'En cours'];
+  if (doc.status === 'failed') return ['down', 'Échec'];
+  if (doc.status === 'deleting') return ['idle', 'Retrait'];
+  if (doc.kind === 'session' && doc.meta) {
+    if (doc.meta.outcome === 'nothing') return ['idle', 'Rien à retenir'];
+    if (doc.meta.outcome === 'entry') return ['up', 'Résumée'];
+  }
+  return ['up', 'Prêt'];
+}
+
+function provenance(doc) {
+  if (doc.kind === 'file') return doc.origin || 'Fichier';
+  if (doc.kind === 'url') return hostOf(doc.origin);
+  if (doc.kind === 'text') return 'Note';
+  if (doc.kind === 'session') return 'Session Claude Code';
+  return doc.origin || '';
+}
+
+function errMsg(res) {
+  const d = res.data || {};
+  if (typeof d.detail === 'string') return d.detail;
+  if (typeof d.error === 'string') return d.error;
+  return 'erreur ' + res.status;
+}
+
+function setBanner(msg) {
+  el.banner.textContent = msg || '';
+  el.banner.hidden = !msg;
+}
+
+function onAuthFail() {
+  el.tokenbar.hidden = false;
+  el.tokenmsg.className = S.token ? 'msg ko' : 'msg dim';
+  el.tokenmsg.textContent = S.token ? 'Jeton refusé' : 'Cette box demande un jeton.';
+}
+
+function saveToken() {
+  S.token = el.tokeninput.value.trim();
+  try {
+    if (S.token) localStorage.setItem('brain-token', S.token);
+    else localStorage.removeItem('brain-token');
+  } catch (e) {
+    // Stockage indisponible : le jeton reste utilisable pour cette page.
+  }
+  el.tokenmsg.textContent = '';
+  loadList();
+}
+
+// Appel JSON vers la box. Ne lève jamais : un échec réseau revient en net: true.
+async function call(method, path, body) {
+  const headers = {};
+  if (S.token) headers['X-Admin-Token'] = S.token;
+  const init = {method, headers, cache: 'no-store'};
+  if (body !== undefined) {
+    headers['Content-Type'] = 'application/json';
+    init.body = JSON.stringify(body);
+  }
+  let r, text;
+  try {
+    r = await fetch(path, init);
+    text = await r.text();
+  } catch (e) {
+    return {net: true, status: 0, data: {}};
+  }
+  let data = {};
+  try { data = JSON.parse(text) || {}; } catch (e) { data = {}; }
+  const res = {net: false, status: r.status, data: data};
+  if (res.status === 401) onAuthFail();
+  return res;
+}
+
+function countOf(statuses) {
+  return statuses.reduce((s, k) => s + (S.counts[k] || 0), 0);
+}
+
+function filterTotal() {
+  const f = FILTERS.find((x) => x.key === S.filter) || FILTERS[0];
+  return countOf(f.statuses);
+}
+
+// Liste : une seule requête à la fois. Une demande pendant une requête est mémorisée.
+async function loadList() {
+  if (S.listBusy) { S.listAgain = true; return; }
+  S.listBusy = true;
+  clearTimeout(S.timer);
+  S.timer = null;
+  try {
+    const q = new URLSearchParams({limit: String(PAGE), offset: String(S.offset)});
+    if (S.filter) q.set('status', S.filter);
+    const res = await call('GET', '/documents?' + q.toString());
+    if (res.net) {
+      S.netDown = true;
+      setBanner(OFFLINE);
+    } else if (res.status === 200) {
+      applyList(res.data);
+    } else if (res.status !== 401) {
+      setBanner(errMsg(res));
+    }
+  } catch (e) {
+    setBanner('Erreur inattendue : ' + e.message);
+  }
+  S.listBusy = false;
+  if (S.listAgain) {
+    S.listAgain = false;
+    return loadList();
+  }
+  schedule();
+}
+
+function applyList(data) {
+  S.loaded = true;
+  S.netDown = false;
+  setBanner('');
+  el.tokenbar.hidden = true;
+  S.counts = data.counts || {};
+  const items = Array.isArray(data.items) ? data.items : [];
+  if (!items.length && S.offset > 0) {
+    // Page vidée par un retrait : revenir à la page précédente.
+    S.offset = Math.max(0, S.offset - PAGE);
+    S.listAgain = true;
+    renderChrome();
+    return;
+  }
+  // Un message de ligne (409) survit au premier rafraîchissement, puis disparaît.
+  let changed = false;
+  for (const id of Object.keys(S.rowMsg)) {
+    if (S.rowMsg[id].fresh) S.rowMsg[id].fresh = false;
+    else { delete S.rowMsg[id]; changed = true; }
+  }
+  const sig = S.filter + '|' + S.offset + '|' + JSON.stringify(items);
+  if (changed || sig !== S.sig) {
+    S.sig = sig;
+    S.items = items;
+    renderList();
+  }
+  renderChrome();
+}
+
+function schedule() {
+  clearTimeout(S.timer);
+  S.timer = null;
+  if (document.hidden) return;
+  const c = S.counts || {};
+  const active = (c.queued || 0) + (c.processing || 0) + (c.deleting || 0) > 0;
+  const fast = active || S.running || S.netDown;
+  S.timer = setTimeout(loadList, fast ? 3000 : 30000);
+}
+
+function renderChrome() {
+  for (const f of FILTERS) {
+    const n = countOf(f.statuses);
+    f.nEl.textContent = String(n);
+    f.nEl.classList.toggle('ko', !!f.alert && n > 0);
+    f.btn.setAttribute('aria-pressed', String(f.key === S.filter));
+  }
+  const total = filterTotal();
+  el.pager.hidden = total <= PAGE;
+  el.prev.disabled = S.offset <= 0;
+  el.next.disabled = S.offset + PAGE >= total;
+  el.pageinfo.textContent = (S.offset + 1) + ' à ' + Math.min(S.offset + PAGE, total) + ' sur ' + total;
+  for (const t of el.docs.querySelectorAll('time[data-iso]')) {
+    t.textContent = when(t.dataset.iso);
+  }
+}
+
+function renderList() {
+  const ready = S.loaded;
+  const empty = ready && S.items.length === 0;
+  let nodes = [];
+  if (!ready) nodes = [skelRow(), skelRow(), skelRow()];
+  else if (!empty) nodes = S.items.map((d) => docRow(d));
+  // Le bouton qui a le focus le garde quand la liste se reconstruit seule.
+  const active = document.activeElement;
+  if (!S.focusId && active && el.docs.contains(active) && active.dataset.role) {
+    const li = active.closest('li[data-id]');
+    if (li) { S.focusId = li.dataset.id; S.focusRole = active.dataset.role; }
+  }
+  el.docs.replaceChildren(...nodes);
+  el.docs.hidden = empty;
+  el.empty.hidden = !empty;
+  if (empty) {
+    el.empty.textContent = countOf(FILTERS[0].statuses) === 0
+      ? 'Aucun document pour l’instant. Déposer un fichier ou coller une adresse ci-dessus.'
+      : 'Aucun document dans cet état.';
+  }
+  if (S.focusId) {
+    const id = S.focusId;
+    const li = Array.from(el.docs.children).find((n) => n.dataset.id === id);
+    const btn = li ? li.querySelector('[data-role="' + S.focusRole + '"]') : null;
+    if (btn) btn.focus();
+    S.focusId = null;
+    S.focusRole = null;
+  }
+}
+
+function skelRow() {
+  return h('li', {class: 'row', 'aria-hidden': 'true'},
+    h('div', {class: 'grow'}, h('span', {class: 'skel'}), h('span', {class: 'skel w2'})));
+}
+
+function docRow(doc) {
+  const [cls, label] = stateOf(doc);
+  const ttl = doc.title || '(sans titre)';
+  const isSession = doc.kind === 'session';
+  const linked = doc.kind === 'url' && isHttp(doc.origin);
+  const titleEl = linked
+    ? h('a', {class: 'ttl', href: doc.origin, target: '_blank', rel: 'noopener noreferrer', title: ttl, text: ttl})
+    : h('span', {class: 'ttl', title: ttl, text: ttl});
+  const date = h('time', {'data-iso': doc.created_at, title: fullDate(doc.created_at), text: when(doc.created_at)});
+  const busy = !!S.busy[doc.id];
+  const rowMsg = S.rowMsg[doc.id];
+
+  const body = h('div', {class: 'grow'},
+    h('div', {class: 'head'}, h('span', {class: 'pill ' + cls, text: label}), titleEl),
+    h('div', {class: 'meta'}, provenance(doc), ' · ', date),
+    (doc.status === 'failed' && doc.error) ? h('div', {class: 'err', text: doc.error}) : null,
+    (doc.status === 'deleting' && doc.error) ? h('div', {class: 'meta', text: doc.error}) : null,
+    rowMsg ? h('div', {class: 'meta', text: rowMsg.text}) : null);
+
+  const acts = h('div', {class: 'acts'});
+  if (S.confirmId === doc.id) {
+    acts.append(
+      h('span', {class: 'dim', text: 'Retirer de la mémoire ?'}),
+      h('button', {type: 'button', class: 'ghost danger', 'data-role': 'confirmer', disabled: busy,
+                   text: 'Retirer', on: {click: () => doDelete(doc.id)}}),
+      h('button', {type: 'button', class: 'ghost', 'data-role': 'annuler', text: 'Annuler',
+                   on: {click: () => cancelConfirm(doc.id)}}));
+  } else {
+    if (doc.status === 'failed') {
+      acts.append(h('button', {type: 'button', class: 'ghost', 'data-role': 'relancer', disabled: busy,
+                              text: 'Relancer', on: {click: () => doRetry(doc.id)}}));
+    }
+    if (doc.status !== 'deleting' && (!isSession || doc.status === 'failed')) {
+      acts.append(h('button', {type: 'button', class: 'ghost', 'data-role': 'retirer', disabled: busy,
+                              text: 'Retirer', on: {click: () => askConfirm(doc.id)}}));
+    }
+  }
+  return h('li', {class: 'row', 'data-id': doc.id}, body, acts);
+}
+
+function askConfirm(id) {
+  S.confirmId = id;
+  S.focusId = id;
+  S.focusRole = 'annuler';
+  renderList();
+}
+
+function cancelConfirm(id) {
+  S.confirmId = null;
+  S.focusId = id;
+  S.focusRole = 'retirer';
+  renderList();
+}
+
+// Trace le résultat d'une action sur une ligne. Un 409 reste affiché jusqu'au rafraîchissement suivant.
+function noteRowResult(id, res) {
+  if (res.net) {
+    S.rowMsg[id] = {text: 'La box ne répond pas', fresh: true};
+    setBanner(OFFLINE);
+  } else if (res.status === 200 || res.status === 202) {
+    delete S.rowMsg[id];
+  } else if (res.status !== 401) {
+    S.rowMsg[id] = {text: errMsg(res), fresh: true};
+  }
+}
+
+async function doRetry(id) {
+  S.busy[id] = true;
+  renderList();
+  const res = await call('POST', '/inbox/' + encodeURIComponent(id) + '/retry');
+  delete S.busy[id];
+  noteRowResult(id, res);
+  renderList();
+  loadList();
+}
+
+async function doDelete(id) {
+  S.busy[id] = true;
+  renderList();
+  const res = await call('DELETE', '/inbox/' + encodeURIComponent(id));
+  delete S.busy[id];
+  S.confirmId = null;
+  noteRowResult(id, res);
+  renderList();
+  loadList();
+}
+
+function selectFilter(key) {
+  if (key === S.filter) return;
+  S.filter = key;
+  S.offset = 0;
+  loadList();
+}
+
+// Envois : un par un, dans l'ordre.
+function enqueueFiles(list) {
+  for (const f of Array.from(list)) {
+    const dot = f.name.lastIndexOf('.');
+    const ext = dot >= 0 ? f.name.slice(dot).toLowerCase() : '';
+    const item = {label: f.name, sizeTxt: fmtSize(f.size), file: f, state: 'wait', pct: 0, msg: ''};
+    if (!ACCEPT.includes(ext)) {
+      item.state = 'err';
+      item.msg = 'Format non pris en charge';
+    } else if (f.size > MAX_MB * 1048576) {
+      item.state = 'err';
+      item.msg = 'Fichier trop volumineux (' + MAX_MB + ' Mo au plus)';
+    }
+    S.queue.push(item);
+  }
+  renderSends();
+  pump();
+}
+
+function sendText() {
+  const raw = el.text.value;
+  const content = raw.trim();
+  if (!content) return;
+  // Le même texte déjà en file (double clic) : ne pas l'envoyer deux fois.
+  if (S.queue.some((i) => (i.state === 'wait' || i.state === 'send') && i.source !== undefined
+                          && i.source.trim() === content)) return;
+  let payload, label;
+  if (/^https?:\/\/\S+$/i.test(content)) {
+    payload = {url: content};
+    label = content;
+  } else {
+    const first = content.split(/\r?\n/).map((s) => s.trim()).find(Boolean) || '';
+    payload = {text: content, title: Array.from(first).slice(0, 80).join('')};
+    label = payload.title;
+  }
+  S.queue.push({label: label, payload: payload, source: raw, state: 'wait', pct: 0, msg: ''});
+  renderSends();
+  pump();
+}
+
+function xhrUpload(item) {
+  return new Promise((resolve) => {
+    const fd = new FormData();
+    fd.append('file', item.file, item.file.name);
+    const x = new XMLHttpRequest();
+    x.open('POST', '/inbox');
+    if (S.token) x.setRequestHeader('X-Admin-Token', S.token);
+    x.upload.onprogress = (e) => {
+      if (e.lengthComputable) {
+        item.pct = Math.round(100 * e.loaded / e.total);
+        renderSends();
+      }
+    };
+    x.onload = () => {
+      let data = {};
+      try { data = JSON.parse(x.responseText) || {}; } catch (e) { data = {}; }
+      if (x.status === 401) onAuthFail();
+      resolve({net: false, status: x.status, data: data});
+    };
+    x.onerror = () => resolve({net: true, status: 0, data: {}});
+    x.onabort = () => resolve({net: true, status: 0, data: {}});
+    x.send(fd);
+  });
+}
+
+async function runItem(item) {
+  item.state = 'send';
+  item.pct = 0;
+  renderSends();
+  let res;
+  try {
+    res = item.file ? await xhrUpload(item) : await call('POST', '/inbox', item.payload);
+  } catch (e) {
+    res = {net: false, status: 0, data: {detail: 'Erreur inattendue : ' + e.message}};
+  }
+  if (res.net) {
+    item.state = 'err';
+    item.msg = 'La box ne répond pas';
+  } else if (res.status === 202 || res.status === 200) {
+    if (res.data.duplicate) {
+      item.state = 'dup';
+      item.msg = 'Déjà dans la mémoire';
+    } else {
+      item.state = 'ok';
+      item.msg = 'Reçu, traitement en cours';
+    }
+  } else if (res.status === 401) {
+    item.state = 'err';
+    item.msg = 'Jeton requis ou refusé';
+  } else {
+    item.state = 'err';
+    item.msg = errMsg(res);
+  }
+  renderSends();
+}
+
+async function pump() {
+  if (S.running) return;
+  S.running = true;
+  renderSends();
+  try {
+    let item;
+    while ((item = S.queue.find((i) => i.state === 'wait'))) {
+      await runItem(item);
+      if (item.state === 'ok' || item.state === 'dup') {
+        if (item.source !== undefined && el.text.value.trim() === item.source.trim()) {
+          el.text.value = '';
+          updateSendBtn();
+        }
+        loadList();
+      }
+    }
+  } finally {
+    S.running = false;
+    renderSends();
+    schedule();
+  }
+}
+
+function sendRow(item) {
+  let st;
+  if (item.state === 'wait') {
+    st = h('span', {class: 'st dim', text: 'En attente'});
+  } else if (item.state === 'send') {
+    if (item.file) {
+      const p = h('progress', {max: '100'});
+      p.value = item.pct || 0;
+      st = h('span', {class: 'sbar'}, p, h('span', {class: 'meta', text: (item.pct || 0) + ' %'}));
+    } else {
+      st = h('span', {class: 'st dim', text: 'Envoi en cours'});
+    }
+  } else if (item.state === 'ok') {
+    st = h('span', {class: 'st ok', text: item.msg});
+  } else if (item.state === 'dup') {
+    st = h('span', {class: 'st dim', text: item.msg});
+  } else {
+    st = h('span', {class: 'st ko', text: item.msg});
+  }
+  return h('li', {class: 'row'},
+    h('div', {class: 'grow'},
+      h('span', {class: 'ttl', title: item.label, text: item.label}),
+      item.sizeTxt ? h('div', {class: 'meta', text: item.sizeTxt}) : null),
+    st);
+}
+
+function renderSends() {
+  el.sends.replaceChildren(...S.queue.map((i) => sendRow(i)));
+  el.sends.hidden = S.queue.length === 0;
+  el.clear.hidden = !S.queue.some((i) => i.state !== 'wait' && i.state !== 'send');
+}
+
+function updateSendBtn() {
+  el.send.disabled = !el.text.value.trim();
+}
+
+function init() {
+  el.host.textContent = location.hostname || '';
+  if (location.hostname) el.admin.href = 'http://' + location.hostname + ':8080';
+  else el.admin.hidden = true;
+
+  let saved = '';
+  try { saved = localStorage.getItem('brain-token') || ''; } catch (e) { saved = ''; }
+  S.token = saved;
+  el.tokeninput.value = saved;
+
+  for (const f of FILTERS) {
+    f.nEl = h('span', {class: 'n', text: '0'});
+    f.btn = h('button', {type: 'button', class: 'ghost', 'aria-pressed': 'false',
+                         on: {click: () => selectFilter(f.key)}}, f.label, ' ', f.nEl);
+    el.filters.append(f.btn);
+  }
+
+  el.pick.addEventListener('click', () => el.file.click());
+  el.file.addEventListener('change', () => {
+    const picked = Array.from(el.file.files || []);
+    el.file.value = '';
+    enqueueFiles(picked);
+  });
+  el.text.addEventListener('input', updateSendBtn);
+  el.text.addEventListener('keydown', (e) => {
+    if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) {
+      e.preventDefault();
+      sendText();
+    }
+  });
+  el.send.addEventListener('click', sendText);
+  el.clear.addEventListener('click', () => {
+    S.queue = S.queue.filter((i) => i.state === 'wait' || i.state === 'send');
+    renderSends();
+  });
+  el.tokensave.addEventListener('click', saveToken);
+  el.tokeninput.addEventListener('keydown', (e) => { if (e.key === 'Enter') saveToken(); });
+  el.prev.addEventListener('click', () => { S.offset = Math.max(0, S.offset - PAGE); loadList(); });
+  el.next.addEventListener('click', () => { S.offset += PAGE; loadList(); });
+
+  // Glisser un fichier n'importe où sur la fenêtre : la zone s'allume, le navigateur n'ouvre rien.
+  let dragTimer = 0;
+  const hasFiles = (e) => !!e.dataTransfer && Array.from(e.dataTransfer.types || []).includes('Files');
+  window.addEventListener('dragenter', (e) => { if (hasFiles(e)) e.preventDefault(); });
+  window.addEventListener('dragover', (e) => {
+    if (!hasFiles(e)) return;
+    e.preventDefault();
+    el.drop.classList.add('on');
+    clearTimeout(dragTimer);
+    dragTimer = setTimeout(() => el.drop.classList.remove('on'), 200);
+  });
+  window.addEventListener('drop', (e) => {
+    if (!hasFiles(e)) return;
+    e.preventDefault();
+    clearTimeout(dragTimer);
+    el.drop.classList.remove('on');
+    const files = e.dataTransfer ? e.dataTransfer.files : null;
+    if (files && files.length) enqueueFiles(files);
+  });
+
+  document.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape' && S.confirmId) {
+      const id = S.confirmId;
+      S.confirmId = null;
+      S.focusId = id;
+      S.focusRole = 'retirer';
+      renderList();
+    }
+  });
+  document.addEventListener('visibilitychange', () => {
+    if (document.hidden) {
+      clearTimeout(S.timer);
+      S.timer = null;
+    } else {
+      loadList();
+    }
+  });
+
+  renderSends();
+  renderList();
+  renderChrome();
+  loadList();
+}
+
+init();
+})();
+</script>
+</body>
+</html>

@@ -1,0 +1,84 @@
+"""Contrôles statiques de la page des documents (gateway/static/index.html).
+
+La page est servie avec une politique à nonce : ces tests vérifient ce qui
+ne peut pas casser sans que la CSP ou le rendu ne cassent aussi. Aucun
+navigateur, aucune base, aucun réseau.
+"""
+import re
+import unittest
+from pathlib import Path
+
+PAGE = Path(__file__).resolve().parent.parent / "static" / "index.html"
+
+
+def _tags(html: str) -> list[str]:
+    """Balises ouvrantes, sans le contenu des blocs script et style."""
+    cleaned = re.sub(r"<script\b.*?</script>", "", html, flags=re.S)
+    cleaned = re.sub(r"<style\b.*?</style>", "", cleaned, flags=re.S)
+    return re.findall(r"<[a-zA-Z][^>]*>", cleaned)
+
+
+class HomePageStaticTest(unittest.TestCase):
+
+    @classmethod
+    def setUpClass(cls):
+        cls.html = PAGE.read_text(encoding="utf-8")
+
+    def test_un_seul_style_et_un_seul_script_avec_nonce(self):
+        self.assertEqual(self.html.count('<style nonce="__NONCE__">'), 1)
+        self.assertEqual(self.html.count('<script nonce="__NONCE__">'), 1)
+        self.assertEqual(len(re.findall(r"<style\b", self.html)), 1)
+        self.assertEqual(len(re.findall(r"<script\b", self.html)), 1)
+
+    def test_aucun_gestionnaire_en_attribut(self):
+        for tag in _tags(self.html):
+            self.assertIsNone(re.search(r"\son[a-z]+\s*=", tag), tag)
+
+    def test_aucun_attribut_style(self):
+        self.assertIsNone(re.search(r"\bstyle\s*=", self.html))
+
+    def test_aucune_insertion_de_html_brut(self):
+        for mot in ("innerHTML", "outerHTML", "insertAdjacentHTML",
+                    "document.write", "eval(", "setAttribute('style'",
+                    'setAttribute("style"'):
+            self.assertNotIn(mot, self.html, mot)
+
+    def test_aucune_ressource_externe(self):
+        for motif in ('src="http', "src='http", 'href="http', "href='http",
+                      'src="//', "url(http", "@import"):
+            self.assertNotIn(motif, self.html, motif)
+
+    def test_pas_de_tiret_cadratin_ni_demi_cadratin(self):
+        self.assertNotIn("—", self.html)
+        self.assertNotIn("–", self.html)
+
+    def test_pas_d_emoji(self):
+        for c in self.html:
+            cp = ord(c)
+            self.assertFalse(0x1F000 <= cp <= 0x1FAFF, hex(cp))
+            self.assertFalse(0x2600 <= cp <= 0x27BF, hex(cp))
+
+    def test_marqueurs_du_serveur_presents(self):
+        self.assertGreaterEqual(self.html.count("__ACCEPT__"), 2)
+        self.assertIn("__MAX_MB__", self.html)
+        self.assertIn('accept="__ACCEPT__"', self.html)
+
+    def test_routes_et_jeton(self):
+        self.assertIn("X-Admin-Token", self.html)
+        self.assertIn("/documents", self.html)
+        self.assertIn("/inbox", self.html)
+        self.assertIn("brain-token", self.html)
+
+    def test_francais_et_lien_sur(self):
+        self.assertIn('lang="fr"', self.html)
+        self.assertIn("<title>Mémoire : documents</title>", self.html)
+        self.assertIn("noopener", self.html)
+        self.assertIn("noreferrer", self.html)
+
+    def test_pas_de_dependance_hors_page(self):
+        self.assertNotIn("<link", self.html)
+        self.assertNotIn("<img", self.html)
+
+
+if __name__ == "__main__":
+    unittest.main()
