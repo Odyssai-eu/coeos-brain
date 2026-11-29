@@ -35,9 +35,9 @@ Règle : ne jamais afficher un secret dans un output (une clé a déjà fuité v
 
 ## 3. Ce qui est installé
 
-**Dépôt source** : `sophie/coeos-brain` sur la forge de Sophie
-(`ssh://git@192.168.86.141:2222/sophie/coeos-brain.git`). `~/coeos-brain` sur la box
-en est une copie rsync, sans `.git`.
+**Dépôt source** : `Odyssai-eu/coeos-brain` sur GitHub (privé), d'où la box tire ses
+mises à jour. `~/coeos-brain` sur la box en est un clone arrêté sur une étiquette
+`vX.Y.Z` (voir README, « Mises à jour »).
 
 **Hôte** : Docker Engine 29.10 + compose v5.8 (dépôt apt officiel), `network-manager`
 (WiFi ; ethernet laissé à networkd via `/etc/NetworkManager/conf.d/99-brain-ethernet.conf`),
@@ -68,11 +68,16 @@ porte l'outillage, pas la mémoire. Ingestion : `scripts/rag_sync.py` avec
 
 ## 4. Opérations courantes
 
+Depuis le 29/11, `~/coeos-brain` sur la box est un **clone git** du dépôt privé
+`Odyssai-eu/coeos-brain` (GitHub), arrêté sur une version étiquetée, avec une clé
+de déploiement en lecture seule (`.deploy-key`). **On ne déploie plus par rsync** :
+une copie par-dessus le clone le ferait diverger de sa version.
+
 ```bash
-# Déployer une nouvelle version (depuis la racine d'un clone de sophie/coeos-brain)
-rsync -a --delete --exclude .git --exclude .env --exclude .admin-token \
-  ./ coeos@memory.local:coeos-brain/
-ssh coeos@memory.local 'cd ~/coeos-brain && docker compose up -d --build'
+# Publier une version (depuis un clone de travail, remote « github »)
+git tag v0.3.0 && git push github main v0.3.0
+# Puis sur la box : page d'administration http://memory.local:8080, bouton
+# « Mettre à jour » (annoncé sous six heures, ou tout de suite par « Vérifier »).
 
 # Status / logs / restart
 ssh coeos@memory.local 'docker ps'

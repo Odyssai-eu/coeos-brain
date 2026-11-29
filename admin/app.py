@@ -12,8 +12,6 @@ from __future__ import annotations
 
 import logging
 import os
-import re
-import secrets
 import shutil
 import subprocess
 import threading
