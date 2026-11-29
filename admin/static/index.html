@@ -44,6 +44,11 @@ button.ghost { background:none; border:1px solid var(--line); color:var(--txt);
 .msg.ok { color:var(--ok); } .msg.ko { color:var(--ko); }
 #tokenbar { display:flex; gap:8px; padding:10px 20px;
             border-bottom:1px solid var(--line); align-items:center; }
+.prov { display:grid; grid-template-columns:1fr 1.5fr 1.5fr auto; gap:10px;
+        align-items:end; padding:10px 0; border-bottom:1px solid var(--line); }
+.prov label { display:block; font-size:12px; color:var(--dim); min-width:0; }
+.prov label input { margin-top:4px; }
+@media (max-width:700px) { .prov { grid-template-columns:1fr; } }
 #updbar { display:none; gap:14px; padding:12px 20px; align-items:center;
           border-bottom:1px solid var(--line); background:var(--card); }
 #updbar.on { display:flex; }
@@ -257,46 +262,131 @@ async function wifiDisconnect(){ await api('/wifi/disconnect',{method:'POST'});
 async function wifiForget(n){ if (!confirm('Oublier « '+n+' » ?')) return;
   await api('/wifi/connections/'+encodeURIComponent(n),{method:'DELETE'}); loadWifi(); }
 
-/* ---------------- config ---------------- */
-async function loadConfig(){
-  const s = await api('/settings');
-  let models = [];
-  try { models = (await api('/models')).models; } catch(e){}
-  const opt = (cur, list) => list.map(m =>
-    `<option ${m===cur?'selected':''}>${esc(m)}</option>`).join('');
-  const llmList = models.length ? models : [s.LLM_MODEL];
-  const embList = models.length ? models : [s.EMBEDDING_MODEL];
-  $('#config').innerHTML = `
-  <div class="card"><h2>OpenRouter</h2>
-    <div class="row"><span class="grow">Clé API</span>
-      <input id="cfg_OPENROUTER_API_KEY" value="${esc(s.OPENROUTER_API_KEY)}" style="max-width:340px"></div>
-    <div class="msg dim">La liste des modèles est chargée depuis OpenRouter avec cette clé.</div>
-  </div>
-  <div class="card"><h2>LightRAG — extraction &amp; requête</h2>
-    <div class="row"><span class="grow">LLM</span>
-      <select id="cfg_LLM_MODEL" style="max-width:340px">${opt(s.LLM_MODEL, llmList)}</select></div>
-  </div>
-  <div class="card"><h2>Embeddings (identité d'index — ne pas changer à la légère)</h2>
-    <div class="row"><span class="grow">Endpoint</span>
-      <input id="cfg_EMBEDDING_BINDING_HOST" value="${esc(s.EMBEDDING_BINDING_HOST)}" style="max-width:340px"></div>
-    <div class="row"><span class="grow">Modèle</span>
-      <select id="cfg_EMBEDDING_MODEL" style="max-width:340px">${opt(s.EMBEDDING_MODEL, embList)}</select></div>
-    <div class="row"><span class="grow">Dimension</span>
-      <input id="cfg_EMBEDDING_DIM" value="${esc(s.EMBEDDING_DIM)}" style="max-width:100px"></div>
-  </div>
-  <button class="act" onclick="saveConfig()">Enregistrer &amp; appliquer</button>
-  <div id="cfgmsg" class="msg"></div>`;
+/* ---------------- réglages : fournisseurs et rôles ---------------- */
+// Une règle : un rôle (extraction, embeddings, OCR) = un fournisseur + un modèle.
+const ROLES = [
+  {id:'llm', kind:'chat', title:'LightRAG : extraction et requête',
+   note:'Modèle de langage qui lit les documents et répond aux recherches.'},
+  {id:'embedding', kind:'embedding', title:'Embeddings',
+   note:"Identité de l'index : changer de fournisseur, de modèle ou de dimension impose de réindexer tous les documents."},
+  {id:'ocr', kind:'chat', title:'OCR des scans et des images',
+   note:"Modèle capable de lire une image. Laisser vide pour ne pas faire d'OCR."},
+];
+let CFG = null, CFG_ORIG = null, MODELS = {};
+
+function cfgAdopt(c){
+  const idx = id => Math.max(0, c.providers.findIndex(p => p.id === id));
+  CFG = {providers: c.providers.map(p => ({id:p.id, name:p.name, url:p.url, key:p.key})),
+         roles: {}, index_documents: c.index_documents};
+  ROLES.forEach(r => { const x = c.roles[r.id] || {};
+    CFG.roles[r.id] = {pi: idx(x.provider), model: x.model || '', dim: x.dim}; });
+  CFG_ORIG = JSON.stringify(cfgEmbedding());
 }
+function cfgEmbedding(){
+  const e = CFG.roles.embedding, p = CFG.providers[e.pi] || {};
+  return [String(p.url||'').replace(/\/+$/,''), String(e.model||'').trim(), String(e.dim||'').trim()];
+}
+function provRef(i){ const p = CFG.providers[i] || {}; return p.id || (p.name||'').trim(); }
+
+async function loadConfig(){
+  $('#config').innerHTML = '<div class="card"><p class="dim">Chargement des réglages…</p></div>';
+  try { cfgAdopt(await api('/config')); }
+  catch(e){
+    $('#config').innerHTML = `<div class="card"><div class="msg ko">Réglages illisibles : ${esc(e.message)}</div>
+      <button class="ghost" onclick="loadConfig()" style="margin-top:10px">Réessayer</button></div>`;
+    return;
+  }
+  renderConfig();
+}
+
+function renderConfig(){
+  const provs = CFG.providers.map((p, i) => `<div class="prov">
+      <label>Nom<input value="${esc(p.name)}" autocomplete="off"
+        oninput="provRename(${i}, this.value)"></label>
+      <label>Adresse de l'API<input value="${esc(p.url)}" autocomplete="off" spellcheck="false"
+        placeholder="https://…/v1" oninput="CFG.providers[${i}].url=this.value"></label>
+      <label>Clé<input value="${esc(p.key)}" autocomplete="off" spellcheck="false"
+        oninput="CFG.providers[${i}].key=this.value"></label>
+      <button class="ghost" onclick="provRemove(${i})" ${CFG.providers.length < 2 ? 'disabled' : ''}>Retirer</button>
+    </div>`).join('');
+  const options = sel => CFG.providers.map((p, i) =>
+    `<option value="${i}" ${i===sel?'selected':''}>${esc(p.name || 'sans nom')}</option>`).join('');
+  const roles = ROLES.map(r => { const x = CFG.roles[r.id]; return `<div class="card"><h2>${esc(r.title)}</h2>
+      <div class="row"><span class="grow">Fournisseur</span>
+        <select style="max-width:340px" onchange="roleProvider('${r.id}', this.value)">${options(x.pi)}</select></div>
+      <div class="row"><span class="grow">Modèle</span>
+        <input list="dl_${r.id}" value="${esc(x.model)}" style="max-width:340px" autocomplete="off"
+          spellcheck="false" oninput="CFG.roles.${r.id}.model=this.value">
+        <datalist id="dl_${r.id}"></datalist></div>
+      ${r.id === 'embedding' ? `<div class="row"><span class="grow">Dimension</span>
+        <input value="${esc(x.dim ?? '')}" inputmode="numeric" style="max-width:100px"
+          oninput="CFG.roles.embedding.dim=this.value"></div>` : ''}
+      <div class="msg dim" id="hint_${r.id}"></div>
+      <div class="msg dim">${esc(r.note)}${r.id === 'embedding' && CFG.index_documents != null
+        ? ' Documents dans l’index : ' + CFG.index_documents + '.' : ''}</div>
+    </div>`; }).join('');
+  $('#config').innerHTML = `
+    <div class="card"><h2>Fournisseurs</h2>${provs}
+      <div style="margin-top:12px"><button class="ghost" onclick="provAdd()">Ajouter un fournisseur</button></div>
+      <div class="msg dim">Tout service compatible avec l'API OpenAI. La clé peut rester vide pour un serveur local.</div>
+    </div>${roles}
+    <button class="act" id="cfgsave" onclick="saveConfig()">Enregistrer et appliquer</button>
+    <div id="cfgmsg" class="msg"></div>`;
+  ROLES.forEach(r => loadModels(r.id));
+}
+
+function provRename(i, name){
+  // Met à jour les menus des rôles sans redessiner la page (le champ garde le curseur).
+  CFG.providers[i].name = name;
+  document.querySelectorAll('#config select').forEach(sel => {
+    if (sel.options[i]) sel.options[i].textContent = name || 'sans nom'; });
+}
+function provAdd(){ CFG.providers.push({name:'', url:'', key:''}); renderConfig(); }
+function provRemove(i){
+  const used = ROLES.filter(r => CFG.roles[r.id].pi === i).map(r => r.title);
+  if (used.length){ alert('Ce fournisseur sert encore à : '+used.join(', ')+'. Choisir un autre fournisseur pour ce rôle avant de le retirer.'); return; }
+  CFG.providers.splice(i, 1);
+  ROLES.forEach(r => { if (CFG.roles[r.id].pi > i) CFG.roles[r.id].pi--; });
+  renderConfig();
+}
+function roleProvider(role, value){ CFG.roles[role].pi = Number(value); loadModels(role); }
+
+async function loadModels(role){
+  const def = ROLES.find(r => r.id === role), p = CFG.providers[CFG.roles[role].pi] || {};
+  const hint = $('#hint_'+role), list = $('#dl_'+role);
+  if (!hint || !list) return;
+  list.innerHTML = '';
+  if (!p.id){ hint.textContent = "Fournisseur pas encore enregistré : coller le nom du modèle, sa liste s'affichera après l'enregistrement."; return; }
+  const key = p.id+'|'+def.kind;
+  hint.textContent = 'Chargement de la liste des modèles…';
+  try {
+    if (!MODELS[key]) MODELS[key] = (await api('/providers/'+encodeURIComponent(p.id)+'/models?kind='+def.kind)).models;
+    if (CFG.providers[CFG.roles[role].pi] !== p) return;   // le choix a changé entre-temps
+    list.innerHTML = MODELS[key].map(m => `<option value="${esc(m)}"></option>`).join('');
+    hint.textContent = MODELS[key].length+' modèles proposés, par ordre alphabétique. Choisir dans la liste ou coller un nom.';
+  } catch(e){ hint.textContent = 'Liste indisponible ('+e.message+'). Coller le nom du modèle.'; }
+}
+
 async function saveConfig(){
-  const body = {};
-  document.querySelectorAll('[id^=cfg_]').forEach(el =>
-    body[el.id.slice(4)] = el.value);
-  try { const r = await api('/settings', {method:'POST', body: JSON.stringify(body)});
-    $('#cfgmsg').textContent = 'Enregistré ('+r.saved.join(', ')+')' +
-      (r.lightrag_restarted ? ' — LightRAG redémarré.' : '.');
+  const msg = $('#cfgmsg'), btn = $('#cfgsave');
+  const body = {providers: CFG.providers.map(p => ({id:p.id, name:p.name, url:p.url, key:p.key})), roles:{}};
+  ROLES.forEach(r => { const x = CFG.roles[r.id];
+    body.roles[r.id] = {provider: provRef(x.pi), model: String(x.model||'').trim()};
+    if (r.id === 'embedding') body.roles[r.id].dim = String(x.dim ?? '').trim(); });
+  if (JSON.stringify(cfgEmbedding()) !== CFG_ORIG && CFG.index_documents !== 0){
+    const n = CFG.index_documents == null ? 'des' : CFG.index_documents;
+    if (!confirm("L'index contient "+n+" document(s). Changer l'embedding le rend illisible : il faudra réindexer tous les documents. Continuer ?")) return;
+    body.confirm_reindex = true;
+  }
+  btn.disabled = true; msg.className = 'msg dim'; msg.textContent = 'Enregistrement…';
+  try {
+    const r = await api('/config', {method:'POST', body: JSON.stringify(body)});
+    MODELS = {}; cfgAdopt(r.config); renderConfig();
+    $('#cfgmsg').textContent = 'Enregistré.' + (r.lightrag_restarted ? ' LightRAG a redémarré avec ces réglages.' : '');
     $('#cfgmsg').className = 'msg ok';
-  } catch(e){ $('#cfgmsg').textContent = 'Erreur : '+e.message;
-    $('#cfgmsg').className = 'msg ko'; }
+  } catch(e){
+    btn.disabled = false; msg.textContent = 'Non enregistré : '+e.message; msg.className = 'msg ko';
+  }
 }
 
 /* ---------------- services ---------------- */

@@ -7,6 +7,7 @@ conteneur sert de repli.
 """
 from __future__ import annotations
 
+import json
 import os
 from pathlib import Path
 
@@ -14,6 +15,7 @@ BRAIN_DIR = Path(os.environ.get("BRAIN_DIR", "/brain"))
 VAULT_DIR = Path(os.environ.get("VAULT_DIR", "/vault"))
 ENV_FILE = BRAIN_DIR / ".env"
 TOKEN_FILE = BRAIN_DIR / ".admin-token"
+SETTINGS_FILE = BRAIN_DIR / "runtime" / "settings.json"
 
 DATABASE_URL = os.environ.get(
     "DATABASE_URL", "postgresql://brain:brain@postgres:5432/brain")
@@ -61,8 +63,32 @@ def admin_token() -> str | None:
         return None
 
 
+def settings() -> dict:
+    """Reglages de l admin (fournisseurs et roles), lus a l usage ; {} s ils manquent."""
+    try:
+        data = json.loads(SETTINGS_FILE.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return {}
+    return data if isinstance(data, dict) else {}
+
+
 def ocr() -> dict[str, str]:
-    """Adresse compatible OpenAI pour l OCR. Sans modele nomme, pas d OCR."""
+    """Adresse compatible OpenAI pour l OCR. Sans modele nomme, pas d OCR.
+
+    Le role « ocr » des reglages de l admin (un fournisseur + un modele) fait
+    foi ; les variables OCR_* du .env ne servent qu avant sa premiere ecriture.
+    """
+    data = settings()
+    roles = data.get("roles")
+    role = roles.get("ocr") if isinstance(roles, dict) else None
+    if isinstance(role, dict):
+        for provider in data.get("providers") or []:
+            if isinstance(provider, dict) and provider.get("id") == role.get("provider"):
+                return {
+                    "url": str(provider.get("url") or "").rstrip("/"),
+                    "model": str(role.get("model") or ""),
+                    "key": str(provider.get("key") or ""),
+                }
     return {
         "url": get("OCR_URL", "https://openrouter.ai/api/v1").rstrip("/"),
         "model": get("OCR_MODEL"),

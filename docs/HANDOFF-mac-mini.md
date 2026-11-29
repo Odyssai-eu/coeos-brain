@@ -150,8 +150,12 @@ curl -s http://memory.local:8767/documents/pipeline_status
 
 1. **Pile de l'horloge** : vérifier ou remplacer la pile du RTC (Sophie, physique), sinon
    l'heure repart de travers à chaque coupure de courant chez Thierry (voir §6).
-2. **Clé OpenRouter de Thierry** : remplacer celle de Sophie dans `~/coeos-brain/.env`,
-   puis `docker compose restart lightrag`.
+2. **Clé OpenRouter de Thierry** : page d'administration, onglet « Clés & modèles »,
+   carte Fournisseurs, coller sa clé à la place de celle de Sophie puis « Enregistrer et
+   appliquer » (LightRAG redémarre avec la nouvelle clé). Depuis le 29/11 les clés
+   vivent dans `~/coeos-brain/runtime/settings.json` ; celle du `.env` n'est plus lue.
+   L'ancien geste (`.env` puis `docker compose restart lightrag`) n'appliquait rien :
+   un redémarrage ne relit pas le `.env`.
 3. **Chez Thierry** : brancher le mini par câble Ethernet sur sa box internet (DHCP,
    rien à régler), puis depuis son ordinateur ouvrir http://memory.local:8080 → WiFi →
    scan → son réseau + mot de passe. Si `memory.local` ne répond pas (mDNS bloqué par

@@ -85,7 +85,7 @@ def ocr_image(path: Path) -> str:
     """Texte d'une image via l'API vision configuree (config.ocr())."""
     ocr = config.ocr()
     if not ocr["model"]:
-        raise ConversionError("OCR non configure : renseigner OCR_MODEL dans .env")
+        raise ConversionError("OCR non configure : choisir un modele d OCR dans l administration (Cles et modeles)")
     mime = _MIME_BY_SUFFIX.get(path.suffix.lower(), "image/png")
     data_url = f"data:{mime};base64," + base64.b64encode(path.read_bytes()).decode("ascii")
     body = {

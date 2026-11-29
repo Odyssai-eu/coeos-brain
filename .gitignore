@@ -8,3 +8,5 @@ __pycache__/
 .update-status.json
 .update-status-*.tmp
 .update.log
+runtime/*
+!runtime/.gitkeep

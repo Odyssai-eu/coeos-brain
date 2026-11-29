@@ -54,6 +54,8 @@ services:
       - LIGHTRAG_API_KEY=${LIGHTRAG_API_KEY:-}
     volumes:
       - lightrag-data:/data
+      # Reglages de l admin (runtime/lightrag.env), relus a chaque demarrage
+      - ./runtime:/config:ro
     ports:
       - "8767:8767"
 

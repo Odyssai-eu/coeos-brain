@@ -127,7 +127,7 @@ class ConvertFileTests(unittest.TestCase):
             with self.assertRaises(ConversionError) as ctx:
                 convert.convert_file(path)
         self.assertEqual(str(ctx.exception),
-                         "OCR non configure : renseigner OCR_MODEL dans .env")
+                         "OCR non configure : choisir un modele d OCR dans l administration (Cles et modeles)")
 
     def test_pdf_texte_suffisant_sans_ocr(self):
         path = self.dir / "doc.pdf"

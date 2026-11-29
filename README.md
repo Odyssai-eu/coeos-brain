@@ -22,9 +22,29 @@ Ensuite : ouvrir `http://<BRAIN_HOST>:8080` (admin de la box — token dans
 `http://<BRAIN_HOST>:3001` (Forgejo).
 
 L'admin UI permet : scan et connexion WiFi (NetworkManager de l'hôte via
-D-Bus), saisie de la clé OpenRouter, choix des modèles LLM/embedder (liste
-tirée de OpenRouter), redémarrage des services, et liens vers Forgejo et
-LightRAG. Toute modification de clé/modèle redémarre LightRAG.
+D-Bus), réglage des fournisseurs et des modèles, redémarrage des services,
+mises à jour, et liens vers Forgejo et LightRAG.
+
+## Fournisseurs et modèles
+
+Une seule règle : **un rôle = un fournisseur + un modèle**.
+
+- Un **fournisseur** est un nom, une adresse d'API compatible OpenAI et une clé
+  (vide pour un serveur local). On en déclare autant qu'on veut.
+- Trois **rôles** : l'extraction et la requête de LightRAG, les embeddings
+  (avec leur dimension), l'OCR des scans et des images (modèle vide = pas d'OCR).
+- Le modèle se choisit dans la liste du fournisseur, triée, ou se colle à la main.
+
+Tout se règle dans l'onglet « Clés & modèles » ; les réglages sont dans
+`runtime/settings.json` (hors dépôt, avec les clés). L'admin en dérive
+`runtime/lightrag.env`, que le conteneur LightRAG relit à **chaque démarrage** :
+enregistrer redémarre LightRAG, refusé tant qu'une indexation est en cours. La
+gateway relit le rôle OCR à chaque usage. Changer l'embedding d'un index non
+vide demande une confirmation : il faut alors réindexer tous les documents.
+
+Les variables `OPENROUTER_API_KEY`, `LLM_MODEL`, `EMBEDDING_*` et `OCR_*` du
+`.env` ne servent plus que d'amorce : elles remplissent `runtime/settings.json`
+au premier démarrage de l'admin. Ensuite, c'est la page qui fait foi.
 
 ## Services
 

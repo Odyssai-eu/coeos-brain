@@ -19,6 +19,7 @@ import time
 from contextlib import asynccontextmanager
 from pathlib import Path
 
+import providers
 import update
 from fastapi import FastAPI, HTTPException, Request
 from fastapi.responses import FileResponse, JSONResponse
@@ -28,13 +29,6 @@ BRAIN_DIR = Path("/brain")
 ENV_FILE = BRAIN_DIR / ".env"
 TOKEN_FILE = BRAIN_DIR / ".admin-token"
 STATIC_DIR = Path("/app/static")
-ENV_KEYS = [
-    "BRAIN_HOST", "OPENROUTER_API_KEY", "LLM_MODEL",
-    "EMBEDDING_BINDING_HOST", "EMBEDDING_MODEL", "EMBEDDING_DIM",
-    "LIGHTRAG_API_KEY", "BRAIN_USER", "VAULT_REPO",
-]
-LIGHTRAG_KEYS = {"OPENROUTER_API_KEY", "LLM_MODEL", "EMBEDDING_BINDING_HOST",
-                 "EMBEDDING_MODEL", "EMBEDDING_DIM", "LIGHTRAG_API_KEY"}
 SERVICES = {"forgejo": "brain-forgejo", "lightrag": "brain-lightrag",
             "admin": "brain-admin", "gateway": "brain-gateway",
             "postgres": "brain-postgres"}
@@ -58,6 +52,10 @@ def _update_watch(stop: threading.Event) -> None:
 
 @asynccontextmanager
 async def lifespan(_app: FastAPI):
+    try:
+        providers.ensure(BRAIN_DIR)   # premiere ecriture des reglages, depuis le .env
+    except Exception:
+        log.exception("reglages illisibles au demarrage")
     stop = threading.Event()
     threading.Thread(target=_update_watch, args=(stop,), daemon=True,
                      name="update-watch").start()
@@ -98,15 +96,6 @@ def read_env() -> dict[str, str]:
                 k, _, v = line.partition("=")
                 env[k.strip()] = v.strip()
     return env
-
-
-def write_env(env: dict[str, str]) -> None:
-    keep = [l for l in ENV_FILE.read_text().splitlines()
-            if l and not l.startswith("#") and l.split("=", 1)[0].strip()
-            not in ENV_KEYS]
-    lines = [f"{k}={env.get(k, '')}" for k in ENV_KEYS] + keep
-    ENV_FILE.write_text("\n".join(lines) + "\n")
-    ENV_FILE.chmod(0o600)
 
 
 def admin_token() -> str:
@@ -205,53 +194,80 @@ def wifi_forget(name: str) -> dict:
     return {"ok": True}
 
 
-# ---------------------------------------------------------------- settings
-def masked(env: dict[str, str]) -> dict[str, str]:
-    out = {}
-    for k in ENV_KEYS:
-        v = env.get(k, "")
-        out[k] = (v[:6] + "…" + v[-4:]) if "KEY" in k and len(v) > 12 else v
+# ---------------------------------------------------------------- reglages
+# Une seule regle : un role (extraction, embeddings, OCR) = un fournisseur + un
+# modele. Les reglages vivent dans runtime/settings.json (providers.py) ;
+# LightRAG les relit a son demarrage, la gateway a chaque OCR.
+def _index_documents() -> int | None:
+    """Nombre de documents dans l index LightRAG ; None s il ne repond pas."""
+    key = read_env().get("LIGHTRAG_API_KEY", "")
+    data = update.http_json(update.LIGHTRAG_URL + "/documents/status_counts",
+                            headers={"X-API-Key": key} if key else None, timeout=10)
+    try:
+        return int(data["status_counts"]["all"])
+    except (TypeError, KeyError, ValueError):
+        return None
+
+
+def _config_public(settings: dict) -> dict:
+    out = providers.public(settings)
+    out["index_documents"] = _index_documents()
     return out
 
 
-@app.get("/api/settings")
-def settings_get() -> dict:
-    return masked(read_env())
+@app.get("/api/config")
+def config_get() -> dict:
+    return _config_public(providers.load(BRAIN_DIR))
 
 
-@app.post("/api/settings")
-async def settings_set(request: Request) -> dict:
+@app.post("/api/config")
+async def config_set(request: Request) -> dict:
     body = await request.json()
-    env = read_env()
-    changed = set()
-    for k, v in body.items():
-        if k not in ENV_KEYS:
-            raise HTTPException(400, f"clé inconnue: {k}")
-        if "KEY" in k and isinstance(v, str) and "…" in v:
-            continue  # valeur masquée renvoyée telle quelle : on garde l'ancienne
-        env[k] = str(v)
-        changed.add(k)
-    write_env(env)
-    if changed & LIGHTRAG_KEYS:
-        docker("restart", SERVICES["lightrag"])
-    return {"saved": sorted(changed), "lightrag_restarted": bool(changed & LIGHTRAG_KEYS)}
+    if not isinstance(body, dict):
+        raise HTTPException(400, "objet JSON attendu")
+    current = providers.load(BRAIN_DIR)
+    try:
+        new = providers.merge(current, body)
+        restart = providers.lightrag_changed(current, new)
+    except providers.SettingsError as exc:
+        raise HTTPException(400, str(exc))
+    if restart:
+        reason = update.busy_reason(BRAIN_DIR)
+        if reason:
+            raise HTTPException(
+                409, f"La box travaille encore ({reason}) : réessayer quand elle a fini.")
+        if providers.embedding_changed(current, new) and not body.get("confirm_reindex"):
+            docs = _index_documents()
+            if docs is None or docs > 0:
+                raise HTTPException(
+                    409, "Changer l'embedding rend l'index actuel illisible : "
+                         "il faudra réindexer tous les documents. Confirmer pour continuer.")
+    try:
+        providers.save(BRAIN_DIR, new)
+    except providers.SettingsError as exc:
+        raise HTTPException(400, str(exc))
+    if restart:
+        try:
+            docker("restart", SERVICES["lightrag"])
+        except HTTPException:
+            raise HTTPException(
+                502, "Réglages enregistrés, mais LightRAG n'a pas redémarré : "
+                     "le redémarrer depuis l'onglet Services pour les appliquer.")
+    return {"saved": True, "lightrag_restarted": restart,
+            "config": _config_public(new)}
 
 
-@app.get("/api/models")
-def models() -> dict:
-    env = read_env()
-    key = env.get("OPENROUTER_API_KEY", "")
-    if not key:
-        raise HTTPException(400, "OPENROUTER_API_KEY vide")
-    r = subprocess.run(
-        ["curl", "-sf", "-m", "30", "https://openrouter.ai/api/v1/models",
-         "-H", f"Authorization: Bearer {key}"],
-        capture_output=True, text=True)
-    if r.returncode != 0:
-        raise HTTPException(502, "openrouter injoignable")
-    import json
-    data = json.loads(r.stdout)
-    return {"models": [m["id"] for m in data.get("data", [])]}
+@app.get("/api/providers/{provider_id}/models")
+def provider_models(provider_id: str, kind: str = "chat") -> dict:
+    settings = providers.load(BRAIN_DIR)
+    provider = next((p for p in settings.get("providers", [])
+                     if p.get("id") == provider_id), None)
+    if provider is None:
+        raise HTTPException(404, "fournisseur inconnu")
+    try:
+        return {"models": providers.list_models(provider, kind)}
+    except providers.SettingsError as exc:
+        raise HTTPException(502, str(exc))
 
 
 # ---------------------------------------------------------------- services
