@@ -2,3 +2,9 @@ __pycache__/
 *.pyc
 .env
 .admin-token
+.deploy-key
+.deploy-key.pub
+.update-known-hosts
+.update-status.json
+.update-status-*.tmp
+.update.log

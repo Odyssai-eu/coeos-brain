@@ -10,13 +10,18 @@ fork du serveur managé, écritures idempotentes.
 """
 from __future__ import annotations
 
+import logging
 import os
 import re
 import secrets
 import shutil
 import subprocess
+import threading
+import time
+from contextlib import asynccontextmanager
 from pathlib import Path
 
+import update
 from fastapi import FastAPI, HTTPException, Request
 from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
@@ -33,9 +38,39 @@ ENV_KEYS = [
 LIGHTRAG_KEYS = {"OPENROUTER_API_KEY", "LLM_MODEL", "EMBEDDING_BINDING_HOST",
                  "EMBEDDING_MODEL", "EMBEDDING_DIM", "LIGHTRAG_API_KEY"}
 SERVICES = {"forgejo": "brain-forgejo", "lightrag": "brain-lightrag",
-            "admin": "brain-admin"}
+            "admin": "brain-admin", "gateway": "brain-gateway",
+            "postgres": "brain-postgres"}
 
-app = FastAPI(title="brain-admin", docs_url=None, redoc_url=None)
+UPDATE_CHECK_EVERY = 6 * 3600   # secondes entre deux lectures des versions publiees
+UPDATE_FIRST_CHECK = 20
+
+log = logging.getLogger("admin")
+
+
+def _update_watch(stop: threading.Event) -> None:
+    """Lit regulierement la derniere version publiee ; ne leve jamais."""
+    delay = UPDATE_FIRST_CHECK
+    while not stop.wait(delay):
+        try:
+            update.check(BRAIN_DIR)
+        except Exception:
+            log.exception("verification des mises a jour en erreur")
+        delay = UPDATE_CHECK_EVERY
+
+
+@asynccontextmanager
+async def lifespan(_app: FastAPI):
+    stop = threading.Event()
+    threading.Thread(target=_update_watch, args=(stop,), daemon=True,
+                     name="update-watch").start()
+    try:
+        yield
+    finally:
+        stop.set()
+
+
+app = FastAPI(title="brain-admin", docs_url=None, redoc_url=None,
+              lifespan=lifespan)
 
 
 def nmcli(*args: str, timeout: int = 60) -> str:
@@ -228,6 +263,63 @@ def service_restart(name: str) -> dict:
         raise HTTPException(404, "service inconnu")
     docker("restart", SERVICES[name])
     return {"restarted": name}
+
+
+# ---------------------------------------------------------------- mises a jour
+UPDATE_GRACE = 30   # secondes laissees au conteneur de mise a jour pour apparaitre
+
+
+def _updater_running() -> bool:
+    try:
+        return bool(update.run(["docker", "ps", "-q", "--filter",
+                                f"name=^{update.UPDATER_NAME}$"]).strip())
+    except update.UpdateError:
+        return True   # docker muet : ne rien conclure
+
+
+def _update_status() -> dict:
+    """Etat des mises a jour ; une mise a jour sans conteneur vivant est close."""
+    st = update.read_status(BRAIN_DIR)
+    if st.get("state") != "running" or _updater_running():
+        return st
+    try:
+        age = time.time() - (BRAIN_DIR / update.STATUS_NAME).stat().st_mtime
+    except OSError:
+        age = UPDATE_GRACE + 1
+    if age <= UPDATE_GRACE:
+        return st
+    st = update.read_status(BRAIN_DIR)   # elle a pu se terminer entre-temps
+    if st.get("state") != "running":
+        return st
+    return update.write_status(
+        BRAIN_DIR, state="failed", error="La mise à jour s'est interrompue.",
+        message="Consulter .update.log dans le dossier de la box.")
+
+
+@app.get("/api/update")
+def update_get() -> dict:
+    return _update_status()
+
+
+@app.post("/api/update/check")
+def update_check() -> dict:
+    return update.check(BRAIN_DIR)
+
+
+@app.post("/api/update/apply")
+def update_apply() -> dict:
+    st = _update_status()
+    if st.get("state") == "running":
+        raise HTTPException(409, "une mise à jour est déjà en cours")
+    st = update.check(BRAIN_DIR)
+    if st.get("error"):
+        raise HTTPException(502, st["error"])
+    if not st.get("available") or not st.get("latest"):
+        raise HTTPException(409, "aucune mise à jour disponible")
+    try:
+        return update.start_apply(BRAIN_DIR, st["latest"])
+    except update.UpdateError as exc:
+        raise HTTPException(502, str(exc))
 
 
 # ---------------------------------------------------------------- static

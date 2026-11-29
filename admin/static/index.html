@@ -44,6 +44,23 @@ button.ghost { background:none; border:1px solid var(--line); color:var(--txt);
 .msg.ok { color:var(--ok); } .msg.ko { color:var(--ko); }
 #tokenbar { display:flex; gap:8px; padding:10px 20px;
             border-bottom:1px solid var(--line); align-items:center; }
+#updbar { display:none; gap:14px; padding:12px 20px; align-items:center;
+          border-bottom:1px solid var(--line); background:var(--card); }
+#updbar.on { display:flex; }
+#updbar .grow { flex:1; min-width:0; }
+#updbar .sub { color:var(--dim); font-size:12px; }
+#updbar.ko .head { color:var(--ko); }
+#updbar.ok .head { color:var(--ok); }
+#updbar button { white-space:nowrap; }
+button:disabled { opacity:.5; cursor:default; }
+.track { height:2px; margin-top:8px; overflow:hidden; border-radius:2px; }
+.track div { height:100%; width:35%; background:var(--accent); border-radius:2px;
+             animation:slide 1.6s ease-in-out infinite; }
+@keyframes slide { from { transform:translateX(-100%); } to { transform:translateX(290%); } }
+@media (prefers-reduced-motion: reduce) {
+  .track div { animation:none; width:100%; opacity:.5; }
+}
+@media (max-width:560px) { #updbar { flex-wrap:wrap; } }
 .links { display:flex; gap:10px; flex-wrap:wrap; }
 .links a { color:var(--accent); text-decoration:none; border:1px solid var(--line);
            padding:7px 12px; border-radius:6px; }
@@ -66,6 +83,7 @@ button.ghost { background:none; border:1px solid var(--line); color:var(--txt);
   <button class="ghost" onclick="saveToken()">Enregistrer</button>
   <span id="tokenmsg" class="msg"></span>
 </div>
+<div id="updbar" role="status" aria-live="polite"></div>
 <main>
   <section id="etat" class="on"></section>
   <section id="wifi"></section>
@@ -117,7 +135,83 @@ async function loadEtat(){
         <span>${s.mem.MemAvailable || '?'}</span></div>
       <div class="row"><span class="grow">Disque /brain</span>
         <span>${fmtB(s.disk.used)} / ${fmtB(s.disk.total)}</span></div>
-    </div>`;
+    </div>
+    <div class="card" id="updcard"></div>`;
+  renderUpdate();
+}
+
+/* ---------------- mises à jour ---------------- */
+let UPD = {}, updLost = false, updTimer = null, updBusy = false;
+function fmtDate(iso){
+  if (!iso) return 'jamais';
+  const d = new Date(iso);
+  return isNaN(d) ? 'jamais' : d.toLocaleString('fr-FR', {dateStyle:'short', timeStyle:'short'});
+}
+function updKey(){ return (UPD.state||'')+':'+(UPD.finished_at||UPD.started_at||''); }
+function updSeen(){ return localStorage.getItem('brain-upd-seen') === updKey(); }
+function updDismiss(){ localStorage.setItem('brain-upd-seen', updKey()); renderUpdate(); }
+function updReload(){ localStorage.setItem('brain-upd-seen', updKey()); location.reload(); }
+
+function renderUpdate(){
+  const u = UPD, bar = $('#updbar');
+  let html = '', cls = '';
+  if (u.state === 'running'){
+    const step = updLost ? "redémarrage de l'administration" : (u.step || 'démarrage');
+    html = `<div class="grow"><div class="head">Mise à jour vers ${esc(u.to||'')} en cours</div>
+      <div class="sub">${esc(step)}. Ne pas éteindre la box, cette page se reconnecte seule.</div>
+      <div class="track"><div></div></div></div>`;
+  } else if (u.state === 'failed' && !updSeen()){
+    cls = 'ko';
+    html = `<div class="grow"><div class="head">La mise à jour a échoué</div>
+      <div class="sub">${esc(u.error||'erreur inconnue')} ${esc(u.message||'')}</div></div>
+      <button class="ghost" onclick="updDismiss()">Fermer</button>`;
+  } else if (u.state === 'done' && !updSeen()){
+    cls = 'ok';
+    html = `<div class="grow"><div class="head">${esc(u.message||'Mise à jour installée.')}</div>
+      <div class="sub">Recharger la page pour afficher la nouvelle version de l'administration.</div></div>
+      <button class="act" onclick="updReload()">Recharger</button>`;
+  } else if (u.available && u.latest){
+    html = `<div class="grow"><div class="head">Mise à jour disponible : ${esc(u.latest)}</div>
+      <div class="sub">Version installée : ${esc(u.current||'inconnue')}</div></div>
+      <button class="act" onclick="updApply()" ${updBusy?'disabled':''}>Mettre à jour</button>`;
+  }
+  bar.className = html ? ('on '+cls).trim() : '';
+  bar.innerHTML = html;
+
+  const card = $('#updcard');
+  if (!card) return;
+  const running = u.state === 'running';
+  card.innerHTML = `<h2>Version</h2>
+    <div class="row"><span class="grow">Version installée</span>
+      <span>${esc(u.current||'inconnue')}</span></div>
+    <div class="row"><span class="grow">Dernière version publiée</span>
+      <span>${esc(u.latest||'inconnue')}</span></div>
+    <div class="row"><span class="grow">Dernière vérification</span>
+      <span class="dim">${esc(fmtDate(u.checked_at))}</span>
+      <button class="ghost" onclick="updCheck()" ${running||updBusy?'disabled':''}>Vérifier</button></div>
+    ${u.error && !running ? `<div class="msg ko">${esc(u.error)}</div>` : ''}
+    ${!u.error && !running && u.configured && !u.available && u.latest
+      ? '<div class="msg dim">La box est à jour.</div>' : ''}`;
+}
+async function loadUpdate(){
+  clearTimeout(updTimer);
+  try { UPD = await api('/update'); updLost = false; }
+  catch(e){ updLost = true; }
+  renderUpdate();
+  updTimer = setTimeout(loadUpdate, UPD.state === 'running' ? 3000 : 60000);
+}
+async function updCheck(){
+  updBusy = true; renderUpdate();
+  try { UPD = await api('/update/check', {method:'POST'}); }
+  catch(e){ UPD = Object.assign({}, UPD, {error: e.message}); }
+  updBusy = false; renderUpdate();
+}
+async function updApply(){
+  if (!confirm('Installer la version '+UPD.latest+' ? Les services redémarrent : la box est indisponible quelques minutes.')) return;
+  updBusy = true; renderUpdate();
+  try { UPD = await api('/update/apply', {method:'POST'}); }
+  catch(e){ alert('Mise à jour impossible : '+e.message); }
+  updBusy = false; loadUpdate();
 }
 
 /* ---------------- wifi ---------------- */
@@ -241,7 +335,8 @@ document.querySelectorAll('#tabs button').forEach(b => b.onclick = () => {
   $('#'+b.dataset.tab).classList.add('on');
 });
 function loadAll(){ loadEtat().catch(()=>{}); loadWifi().catch(()=>{});
-  loadConfig().catch(()=>{}); loadServices().catch(()=>{}); loadLiens(); }
+  loadConfig().catch(()=>{}); loadServices().catch(()=>{}); loadLiens();
+  loadUpdate(); }
 loadAll(); setInterval(loadEtat, 30000);
 </script>
 </body>

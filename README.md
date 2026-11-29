@@ -33,7 +33,7 @@ LightRAG. Toute modification de clé/modèle redémarre LightRAG.
 | forgejo | `code.forgejo.org/forgejo/forgejo:10` | 3001 http, 2222 git-ssh | forge de l'utilisateur |
 | lightrag | build `lightrag/` (lightrag-hku 1.4.16, numpy<2) | 8767 | mémoire sémantique + webui + API |
 | embedder | build `embedder/` (fastembed) | 8600 (interne) | option `--profile local-embedder`, hôtes modernes uniquement |
-| admin | build `admin/` (FastAPI + UI statique) | **8080** | administration de la box : WiFi, clés, modèles, services |
+| admin | build `admin/` (FastAPI + UI statique) | **8080** | administration de la box : WiFi, clés, modèles, services, mises à jour |
 | postgres | `pgvector/pgvector:pg17` | (interne) | base de la gateway : catalogue et file de travaux |
 | gateway | build `gateway/` (FastAPI) | **80** | porte d'entrée `POST /inbox` (fichier, URL, texte) |
 
@@ -134,11 +134,55 @@ l'extension). `/mcp` refuse un en-tête `Host` qui n'est ni une adresse IP, ni
 un nom local (`*.local`, nom sans point), ni `BRAIN_HOST`, et toute requête
 venue d'une page web d'une autre origine.
 
-## Mise à jour
+## Mises à jour
+
+La box exécute une **version étiquetée** (`vX.Y.Z`) de ce dépôt. La page
+d'administration (`http://<BRAIN_HOST>:8080`) lit toutes les six heures la
+dernière étiquette publiée, annonce « Mise à jour disponible » et propose le
+bouton **Mettre à jour**.
+
+Ce que fait le bouton, dans un conteneur jetable `brain-updater` (même image
+que l'admin, lancé sous le compte propriétaire du dossier) :
+
+1. attend que la box ne travaille plus (indexation LightRAG, file de la gateway) ;
+2. `git fetch --tags` puis `git checkout` de la nouvelle étiquette ;
+3. `docker compose up -d --build` ;
+4. vérifie la gateway, l'admin et LightRAG ; en cas d'échec, revient à la
+   version précédente et reconstruit.
+
+L'état est dans `.update-status.json`, le journal dans `.update.log`.
+
+### Publier une version
 
 ```bash
-git pull
-docker compose up -d --build
+git tag v0.3.0
+git push github main v0.3.0
+```
+
+Seules les étiquettes `vX.Y.Z` comptent ; la plus haute gagne. Une étiquette
+publiée ne se déplace pas : corriger = publier la suivante.
+
+### Activer les mises à jour sur une box
+
+Le dépôt est privé : chaque box a sa clé de déploiement en lecture seule.
+
+```bash
+scripts/enable-updates.sh git@github.com:Odyssai-eu/coeos-brain.git
+```
+
+Le premier passage crée `.deploy-key` et affiche la clé publique, à déclarer
+sur le dépôt (GitHub : Settings, Deploy keys, sans accès en écriture). Le
+second passage rattache le dossier à la version publiée. Ensuite :
+
+```bash
+docker compose up -d --build admin
+```
+
+Une box installée par `git clone` avec sa clé est déjà dans cet état. Mise à
+jour à la main, sans la page :
+
+```bash
+docker exec brain-admin python /app/update.py check
 ```
 
 ## Variables (.env)
