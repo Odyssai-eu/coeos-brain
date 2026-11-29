@@ -162,8 +162,11 @@ function renderUpdate(){
       <div class="track"><div></div></div></div>`;
   } else if (u.state === 'failed' && !updSeen()){
     cls = 'ko';
-    html = `<div class="grow"><div class="head">La mise à jour a échoué</div>
-      <div class="sub">${esc(u.error||'erreur inconnue')} ${esc(u.message||'')}</div></div>
+    // L'erreur brute peut être une sortie de construction : on n'en montre que la dernière ligne.
+    const detail = String(u.error||'').split('\n').map(l => l.trim()).filter(Boolean).pop() || 'erreur inconnue';
+    html = `<div class="grow"><div class="head">La mise à jour${u.to ? ' vers '+esc(u.to) : ''} a échoué</div>
+      <div class="sub">${esc(u.message||'')}</div>
+      <div class="sub">Détail : ${esc(detail.slice(0, 180))}</div></div>
       <button class="ghost" onclick="updDismiss()">Fermer</button>`;
   } else if (u.state === 'done' && !updSeen()){
     cls = 'ok';
@@ -189,7 +192,7 @@ function renderUpdate(){
     <div class="row"><span class="grow">Dernière vérification</span>
       <span class="dim">${esc(fmtDate(u.checked_at))}</span>
       <button class="ghost" onclick="updCheck()" ${running||updBusy?'disabled':''}>Vérifier</button></div>
-    ${u.error && !running ? `<div class="msg ko">${esc(u.error)}</div>` : ''}
+    ${u.error && !running && u.state !== 'failed' ? `<div class="msg ko">${esc(u.error)}</div>` : ''}
     ${!u.error && !running && u.configured && !u.available && u.latest
       ? '<div class="msg dim">La box est à jour.</div>' : ''}`;
 }
