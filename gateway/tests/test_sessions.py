@@ -304,11 +304,19 @@ class BuildPromptTests(unittest.TestCase):
         # Placee au milieu de la consigne, le modele de la box l ignorait : elle doit
         # rester la derniere chose lue, apres la conversation.
         prompt = sessions.build_prompt("x")
-        regle = ("Language: write every sentence of the entry in the language the user "
-                 "writes in\n(a conversation in French gives an entry in French). Only the "
-                 "five section\nheadings stay in English, exactly as written above.")
+        regle = ("Language of the entry: every sentence in the language the user writes "
+                 "in (a\nconversation in French gives an entry in French). Only the five "
+                 "section\nheadings stay in English, exactly as written above.")
         self.assertTrue(prompt.endswith(regle), prompt[-300:])
         self.assertGreater(prompt.index(regle), prompt.index("</conversation>"))
+
+    def test_choix_explicite_entre_rien_et_une_entree(self):
+        # « Rien a retenir » doit etre une reponse a part entiere, apres la
+        # conversation : dit en passant, le modele ecrivait une entree creuse.
+        prompt = sessions.build_prompt("x")
+        choix = "answer with the single word FLUSH_OK and nothing more"
+        self.assertIn(choix, prompt)
+        self.assertGreater(prompt.index(choix), prompt.index("</conversation>"))
 
     def test_consigne_flush_ok(self):
         self.assertIn("respond with exactly: FLUSH_OK", sessions.build_prompt("x"))

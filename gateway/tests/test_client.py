@@ -283,6 +283,17 @@ class HookTests(_Base):
         texte = self.attendre_journal("HTTP 500")
         self.assertRegex(texte, r"(?m)^\S+ SessionEnd abcdef01 HTTP 500 base indisponible$")
 
+    def test_session_ecartee_le_motif_est_dans_le_journal(self):
+        self.box.post_reply = json.dumps(
+            {"status": "skipped", "reason": "Session trop courte pour être résumée.",
+             "turns": 2}, ensure_ascii=False).encode("utf-8")
+        self.ecrire_config()
+        res = self.lancer_hook(self.charge())
+        self.assertEqual(res.returncode, 0)
+        texte = self.attendre_journal("skipped")
+        self.assertRegex(
+            texte, r"(?m)^\S+ SessionEnd abcdef01 HTTP 200 skipped Session trop courte pour être résumée\.$")
+
     def test_rotation_du_journal(self):
         self.ecrire_config()
         self.coeos.mkdir(parents=True, exist_ok=True)

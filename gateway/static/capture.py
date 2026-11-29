@@ -114,7 +114,10 @@ def _resultat_succes(reponse):
     if not isinstance(corps, dict):
         corps = {}
     statut = corps.get("status")
+    # Session acceptee : son identifiant ; session ecartee : le motif donne par la box.
     identifiant = corps.get("id")
+    if identifiant is None:
+        identifiant = corps.get("reason")
     if identifiant is None:
         identifiant = reponse.reason
     statut_court = _court(statut) if statut is not None else "-"
