@@ -4,8 +4,9 @@ FROM python:3.11-slim
 RUN apt-get update \
  && apt-get install -y --no-install-recommends poppler-utils pandoc \
  && rm -rf /var/lib/apt/lists/*
+# httpx : seulement pour les tests HTTP joues dans le conteneur (TestClient).
 RUN pip install --no-cache-dir fastapi "uvicorn[standard]" python-multipart \
-    "psycopg[binary,pool]" trafilatura
+    "psycopg[binary,pool]" trafilatura httpx
 
 # Le conteneur tourne sous l uid de l hote (fichiers du vault a son nom) :
 # cet uid n a pas de home dans l image, les outils ecrivent leurs caches dans /tmp.

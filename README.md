@@ -105,6 +105,35 @@ curl http://<BRAIN_HOST>/health
 Avec `ADMIN_OPEN` différent de `true`, ajouter `-H "X-Admin-Token: <token>"`
 (contenu de `.admin-token`). Un fichier déjà reçu renvoie `"duplicate": true`.
 
+## Mémoire pour les harness (MCP)
+
+La même gateway sert un serveur MCP sur `http://<BRAIN_HOST>/mcp` (HTTP, sans
+session). Une seule adresse pour tous les harness ; les outils sont définis
+sur la box, une mise à jour de la box les met à jour partout.
+
+| Outil | Rôle |
+|---|---|
+| `memory_search` | cherche dans le wiki et le journal (mots-clés) et dans les documents importés (LightRAG) |
+| `memory_read` | rend une note du vault en entier, par son chemin (`knowledge/`, `daily/`, `sources/`) |
+| `memory_capture` | ajoute une entrée au journal du jour (`daily/AAAA-MM-JJ.md`) |
+| `memory_ingest` | ajoute une page web, un document en ligne ou un texte : même file que `POST /inbox` |
+
+Claude Code (et tout harness qui parle MCP en HTTP) :
+
+```bash
+claude mcp add --transport http coeos-memory http://<BRAIN_HOST>/mcp
+```
+
+Claude Desktop (Chat, Cowork) ne joint pas une adresse du réseau local : y
+installer l'extension `coeos-memory.mcpb` et renseigner « Adresse de la box
+mémoire » (`http://<BRAIN_HOST>`). L'extension relaie alors chaque appel à la box.
+
+Avec `ADMIN_OPEN` différent de `true`, le même jeton sert : en-tête
+`X-Admin-Token` (`--header` pour Claude Code, « Jeton de la box » dans
+l'extension). `/mcp` refuse un en-tête `Host` qui n'est ni une adresse IP, ni
+un nom local (`*.local`, nom sans point), ni `BRAIN_HOST`, et toute requête
+venue d'une page web d'une autre origine.
+
 ## Mise à jour
 
 ```bash

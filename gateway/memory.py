@@ -1,0 +1,376 @@
+"""Outils de la memoire sur le vault : recherche, lecture, capture.
+
+Port de la logique de extension/server/memory_server.py (shared-memory) vers
+le vault de la box. Fonctions synchrones (E/S bloquantes) : l appelant les
+lance dans un threadpool. Aucune dependance a fastapi, a la base ou a intake.
+
+Le vault (config.VAULT_DIR) contient knowledge/ (wiki), daily/ (journal) et
+sources/ (documents importes, couverts par LightRAG et jamais parcourus ici).
+"""
+from __future__ import annotations
+
+import json
+import logging
+import re
+import threading
+import unicodedata
+import urllib.error
+import urllib.request
+from datetime import datetime
+from pathlib import Path
+
+import config
+
+log = logging.getLogger("gateway.memory")
+
+NOT_ARTICLES = {"index.md", "log.md"}
+ROOTS = ("knowledge", "daily", "sources")
+WIKI_ROOTS = ("knowledge", "daily")
+MAX_SEARCH_LIMIT = 10
+MAX_READ_CHARS = 60_000
+MAX_CAPTURE_CHARS = 8_000
+MIN_CAPTURE_CHARS = 40
+DEDUP_DAYS = 7
+RAG_TIMEOUT_SEC = 20
+RAG_PASSAGE_CHARS = 1200
+NO_CTX = "No relevant context found for the query."
+
+STOPWORDS = set(
+    "a an and are as at be by for from how in is it of on or that the this to was what "
+    "when where which who why with au aux avec ce ces comment dans de des du elle en est "
+    "et il la le les mais ou où par pas pour quand que quel quelle qui quoi sur un une"
+    .split()
+)
+
+_REF_LINE = re.compile(r"^\[(\d+)\]\s+(\S.*)$")
+_CAPTURE_LOCK = threading.Lock()
+
+
+class ToolError(Exception):
+    """Erreur a montrer telle quelle a l utilisateur de l outil (message court, francais)."""
+
+
+# ------------------------------------------------------------- mots et notes
+
+def fold(text):
+    """Minuscules sans accents, pour que 'memoire' trouve 'memoire' (accent retire)."""
+    decomposed = unicodedata.normalize("NFKD", text.lower())
+    return "".join(c for c in decomposed if not unicodedata.combining(c))
+
+
+def tokens(text):
+    return [t for t in re.findall(r"[a-z0-9][a-z0-9_.-]*", fold(text))
+            if len(t) > 1 and t not in STOPWORDS]
+
+
+def split_frontmatter(raw):
+    if raw.startswith("---\n"):
+        end = raw.find("\n---", 4)
+        if end != -1:
+            return raw[4:end], raw[end + 4:].lstrip("\n")
+    return "", raw
+
+
+def front_value(front, key):
+    match = re.search(r"^%s:\s*(.+)$" % re.escape(key), front, re.MULTILINE)
+    return match.group(1).strip().strip("\"'") if match else ""
+
+
+def summary_of(body):
+    """Premier vrai paragraphe : ni titre, ni tableau, ni ligne 'Updated:'."""
+    for block in re.split(r"\n\s*\n", body):
+        line = " ".join(block.strip().split())
+        if not line or line[0] in "#|>-" or line.lower().startswith("updated:"):
+            continue
+        return line[:300] + ("..." if len(line) > 300 else "")
+    return ""
+
+
+def starts(word, text):
+    """Nombre de mots de `text` qui commencent par `word`."""
+    return len(re.findall(r"(?<![a-z0-9])%s" % re.escape(word), text))
+
+
+def score(article, wanted):
+    title = fold(article["title"])
+    labels = fold(article["labels"])
+    slug = fold(article["slug"])
+    body = fold(article["body"])
+    total, found = 0, 0
+    for word in wanted:
+        hits = 8 * starts(word, title) + 6 * starts(word, labels) + 3 * starts(word, slug)
+        hits += min(starts(word, body), 5)
+        if hits:
+            found += 1
+            total += hits
+    if found * 2 < len(wanted):
+        return 0  # moins de la moitie des mots : du bruit, mieux vaut rien
+    if found == len(wanted) and len(wanted) > 1:
+        total *= 2  # tous les mots de la question sont presents
+    return total
+
+
+def matching_line(article, wanted):
+    for line in article["body"].splitlines():
+        folded = fold(line)
+        if line.strip() and not line.startswith("#") and any(starts(w, folded) for w in wanted):
+            line = " ".join(line.split())
+            return line[:240] + ("..." if len(line) > 240 else "")
+    return ""
+
+
+def _inside(child, parent):
+    return child == parent or parent in child.parents
+
+
+def _note_path(rel):
+    """Chemin resolu d une note du vault, ou None si elle n est pas lisible.
+
+    Refuse ce qui sort du vault (y compris par lien symbolique), ce qui n est
+    pas sous knowledge/, daily/ ou sources/, ce qui n est pas en .md, et ce
+    qui n est pas un fichier.
+    """
+    vault = config.VAULT_DIR.resolve()
+    try:
+        full = (vault / rel).resolve()
+        if full.suffix != ".md" or not full.is_file():
+            return None
+    except (OSError, RuntimeError, ValueError):
+        return None
+    if not _inside(full, vault):
+        return None
+    if not any(_inside(full, (vault / root).resolve()) for root in ROOTS):
+        return None
+    return full
+
+
+def _iter_notes():
+    """Notes du wiki (knowledge/, sans index ni log) et du journal (daily/).
+
+    sources/ n est jamais parcouru ici : c est LightRAG qui le couvre.
+    """
+    vault = config.VAULT_DIR
+    notes = []
+    for root in WIKI_ROOTS:
+        base = vault / root
+        if not base.is_dir():
+            continue
+        found = base.rglob("*.md") if root == "knowledge" else base.glob("*.md")
+        for path in sorted(found):
+            if root == "knowledge" and path.name in NOT_ARTICLES:
+                continue
+            rel = path.relative_to(vault).as_posix()
+            full = _note_path(rel)
+            if full is None:
+                continue
+            try:
+                raw = full.read_text(encoding="utf-8")
+            except (OSError, UnicodeDecodeError):
+                continue
+            front, body = split_frontmatter(raw)
+            notes.append({
+                "id": rel,
+                "slug": rel[len(root) + 1:-3],
+                "path": full,
+                "title": front_value(front, "title") or path.stem,
+                "labels": front_value(front, "aliases") + " " + front_value(front, "tags"),
+                "updated": front_value(front, "updated"),
+                "body": body,
+            })
+    return notes
+
+
+# --------------------------------------------------------------- LightRAG
+
+def parse_rag_context(text):
+    """Passages du format de contexte de LightRAG : [{"path", "content"}, ...]."""
+    if not (text or "").strip():
+        return []
+    passages = []
+    refs = {}
+    for raw_line in text.splitlines():
+        line = raw_line.strip()
+        if line.startswith("{"):
+            try:
+                item = json.loads(line)
+            except ValueError:
+                continue
+            if isinstance(item, dict) and "reference_id" in item and "content" in item:
+                content = str(item["content"] or "")
+                if content.strip():
+                    passages.append((str(item["reference_id"]), content))
+            continue
+        match = _REF_LINE.match(line)
+        if match:
+            refs[match.group(1)] = match.group(2).strip()
+    if not passages:
+        return [{"path": "", "content": text.strip()}]
+    return [{"path": refs.get(ref_id, ""), "content": content}
+            for ref_id, content in passages]
+
+
+def rag_chunks(query, limit):
+    """Passages LightRAG pour la question, [] si indisponible ou sans resultat."""
+    limit = max(1, min(int(limit), MAX_SEARCH_LIMIT))
+    # En mode naive, c est chunk_top_k qui borne le nombre de passages rendus.
+    body = {"query": query, "mode": "naive", "top_k": limit, "chunk_top_k": limit,
+            "only_need_context": True}
+    headers = {"Content-Type": "application/json"}
+    api_key = config.lightrag_api_key()
+    if api_key:
+        headers["X-API-Key"] = api_key
+    request = urllib.request.Request(
+        config.LIGHTRAG_URL.rstrip("/") + "/query",
+        data=json.dumps(body).encode("utf-8"),
+        headers=headers,
+        method="POST",
+    )
+    try:
+        with urllib.request.urlopen(request, timeout=RAG_TIMEOUT_SEC) as response:
+            data = json.loads(response.read().decode("utf-8"))
+        text = str(data.get("response") or "").strip()
+    except Exception as e:  # toute erreur : la recherche par mots-cles reste disponible
+        log.warning("LightRAG indisponible pour memory_search : %s: %s", type(e).__name__, e)
+        return []
+    if not text or text == NO_CTX:
+        return []
+    return parse_rag_context(text)[:limit]
+
+
+def _passage_text(content):
+    text = " ".join(str(content).split())
+    if len(text) > RAG_PASSAGE_CHARS:
+        return text[:RAG_PASSAGE_CHARS].rstrip() + "..."
+    return text
+
+
+# ------------------------------------------------------------------ outils
+
+def search(query, limit=5):
+    query = str(query or "").strip()
+    if not query:
+        raise ToolError("query est vide.")
+    limit = max(1, min(int(limit), MAX_SEARCH_LIMIT))
+    wanted = tokens(query)
+
+    notes = []
+    if wanted:
+        scored = []
+        for note in _iter_notes():
+            value = score(note, wanted)
+            if value > 0:
+                scored.append((value, note))
+        scored.sort(key=lambda pair: -pair[0])
+        notes = [note for _, note in scored[:limit]]
+    chunks = rag_chunks(query, limit)
+
+    if not notes and not chunks:
+        return f"Aucun résultat pour « {query} »."
+
+    sections = []
+    if notes:
+        lines = ["## Notes du wiki et du journal", ""]
+        for note in notes:
+            lines.append(f"### {note['title']}")
+            lines.append(f"note: {note['id']} | mis à jour: {note['updated'] or '?'}")
+            summary = summary_of(note["body"])
+            if summary:
+                lines.append(summary)
+            extract = matching_line(note, wanted)
+            if extract and extract[:60] != summary[:60]:
+                lines.append(f"Extrait : {extract}")
+            lines.append("")
+        sections.append("\n".join(lines).rstrip())
+    if chunks:
+        lines = ["## Passages des documents (LightRAG)", ""]
+        for chunk in chunks:
+            lines.append(f"### {chunk['path'] or '(source inconnue)'}")
+            lines.append(_passage_text(chunk["content"]))
+            lines.append("")
+        sections.append("\n".join(lines).rstrip())
+    sections.append("Lire une note en entier : memory_read avec son chemin.")
+    return "\n\n".join(sections)
+
+
+def _read_text(full):
+    text = full.read_text(encoding="utf-8", errors="replace")
+    if len(text) > MAX_READ_CHARS:
+        text = text[:MAX_READ_CHARS] + "\n\n...(tronqué)"
+    return text
+
+
+def read(path):
+    given = str(path or "").strip()
+    name = given
+    if name.startswith("[[") and name.endswith("]]"):
+        name = name[2:-2]
+    name = name.strip()
+    if not name:
+        raise ToolError("path est vide.")
+    if not name.endswith(".md"):
+        name += ".md"
+
+    candidates = [name]
+    if name.split("/", 1)[0] not in ROOTS:
+        candidates.append("knowledge/" + name)  # ancien identifiant : concepts/x
+    for rel in candidates:
+        full = _note_path(rel)
+        if full is not None:
+            return _read_text(full)
+
+    wanted = fold(name[:-3])
+    for note in _iter_notes():
+        if wanted in (fold(note["title"]), fold(note["id"][:-3]), fold(Path(note["id"]).stem)):
+            return _read_text(note["path"])
+    raise ToolError(f"Note introuvable : {given}. Utiliser memory_search.")
+
+
+def _normalized(text):
+    return " ".join(fold(text).split())
+
+
+def _already_captured(daily, text):
+    """Vrai si le meme texte est dans l un des derniers journaux."""
+    needle = _normalized(text)
+    if not daily.is_dir():
+        return False
+    for path in sorted(daily.glob("*.md"), reverse=True)[:DEDUP_DAYS]:
+        try:
+            body = path.read_text(encoding="utf-8")
+        except (OSError, UnicodeDecodeError):
+            continue
+        if needle in _normalized(body):
+            return True
+    return False
+
+
+def capture(content, source="chat"):
+    text = str(content or "").strip()
+    clean_source = re.sub(r"[^a-z0-9_-]", "", fold(str(source or "chat")))[:20] or "chat"
+    if len(text) < MIN_CAPTURE_CHARS:
+        raise ToolError(f"Entrée trop courte pour être utile ({len(text)} caractères).")
+    if len(text) > MAX_CAPTURE_CHARS:
+        raise ToolError(
+            f"Entrée trop longue ({len(text)} caractères, maximum {MAX_CAPTURE_CHARS}). "
+            "La résumer.")
+    vault = config.VAULT_DIR
+    if not vault.is_dir():
+        raise ToolError(f"Dossier de mémoire introuvable : {vault}")
+    daily = vault / "daily"
+
+    with _CAPTURE_LOCK:
+        if _already_captured(daily, text):
+            return "Déjà dans la mémoire : rien n'a été ajouté."
+        now = datetime.now().astimezone()
+        day = now.strftime("%Y-%m-%d")
+        daily.mkdir(parents=True, exist_ok=True)
+        log_path = daily / f"{day}.md"
+        if not log_path.exists():
+            log_path.write_text(
+                f"# Daily Log: {day}\n\n## Sessions\n\n## Memory Maintenance\n\n",
+                encoding="utf-8",
+            )
+        entry = f"### Capture ({now.strftime('%H:%M')}) — {clean_source}\n\n{text}\n\n"
+        with open(log_path, "a", encoding="utf-8") as handle:
+            handle.write(entry)
+    return f"Ajouté à {day}.md ({len(text)} caractères)."

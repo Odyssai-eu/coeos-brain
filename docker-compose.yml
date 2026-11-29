@@ -85,6 +85,8 @@ services:
       - DATABASE_URL=postgresql://brain:${POSTGRES_PASSWORD:-brain}@postgres:5432/brain
       - LIGHTRAG_URL=http://lightrag:8767
       - WORKERS=${WORKERS:-1}
+      # Fuseau du journal (daily/AAAA-MM-JJ.md) tenu par l outil memory_capture
+      - TZ=${TZ:-Europe/Paris}
     volumes:
       - .:/brain:ro
       - ${VAULT_DIR:?VAULT_DIR manquant dans .env}:/vault
