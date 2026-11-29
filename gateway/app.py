@@ -19,6 +19,7 @@ import db
 import clip
 import intake
 import mcp_http
+import vaultsync
 import worker
 from hostcheck import host_refusal
 from fastapi import FastAPI, HTTPException, Request
@@ -78,11 +79,14 @@ async def lifespan(_app: FastAPI):
 
     await run_in_threadpool(db.requeue_stale, 30)
     stop, _threads = worker.start(config.WORKERS)
+    # Tout ce que la box ecrit dans le vault part sur sa forge (vaultsync.py).
+    sync_stop, _sync = vaultsync.start()
     log.info("gateway prete, %d worker(s)", config.WORKERS)
     try:
         yield
     finally:
         stop.set()
+        sync_stop.set()
 
 
 app = FastAPI(title="brain-gateway", docs_url=None, redoc_url=None,
@@ -116,7 +120,7 @@ def health() -> dict:
         except Exception:
             log.exception("lecture des compteurs impossible")
             queue = {}
-    return {"ok": True, "db": ok, "queue": queue}
+    return {"ok": True, "db": ok, "queue": queue, "vault": vaultsync.status()}
 
 
 @app.post("/inbox", status_code=202)

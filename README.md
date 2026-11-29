@@ -78,8 +78,9 @@ matériel tout le calcul lourd (embeddings + extraction) passe par OpenRouter.
 - Données = les volumes `forgejo-data`, `lightrag-data`, `embedder-models`, `postgres-data`
   (préfixés du nom du projet compose, ex. `coeos-brain_forgejo-data`).
   **Backup = copie de ces volumes**, rien d'autre.
-- `daily/` et `knowledge/` du vault sont dans `.gitignore` : la forge porte
-  l'outillage, pas la mémoire.
+- Le vault est aussi sur la forge : la gateway y pousse tout ce qu'elle écrit
+  (section « Vault et Obsidian »). Un clone du dépôt est donc une copie complète
+  du vault, pas des index.
 
 ## Alimenter la mémoire
 
@@ -91,6 +92,29 @@ de ce dépôt — un document nouveau ou modifié, jamais deux fois.
 MEMORY_LIGHTRAG_URL=http://localhost:8767 python3 scripts/rag_sync.py sync
 MEMORY_LIGHTRAG_URL=http://localhost:8767 python3 scripts/rag_sync.py status
 ```
+
+## Vault et Obsidian
+
+Une règle : **tout ce que la box écrit dans le vault part sur sa forge**. La
+gateway (`gateway/vaultsync.py`) regarde toutes les 30 secondes les dossiers
+`sources/`, `originals/`, `daily/` et `knowledge/` du vault ; s'ils ont changé,
+elle commite puis pousse vers `http://forgejo:3000/<BRAIN_USER>/<VAULT_REPO>.git`
+avec le compte `BRAIN_USER` / `BRAIN_PASSWORD` du `.env`. Les dossiers sont
+ajoutés avec `git add -f` : le `.gitignore` hérité du vault ignore encore
+`daily/` et `knowledge/`. Rien d'autre que ces quatre dossiers n'est commité.
+
+L'ordinateur de l'utilisateur garde un clone du même dépôt, ouvert dans
+Obsidian (carte « Obsidian » de l'onglet Liens, et guide utilisateur). La box
+écrit, l'ordinateur lit : si la forge reçoit d'autres commits, la gateway se
+recale dessus avant de pousser ; s'ils touchent les mêmes fichiers, l'envoi est
+suspendu et l'erreur s'affiche.
+
+État de l'envoi : champ `vault` de `GET /health`
+(`{"state": "ok" | "error" | "off", "error", "committed_at", "pushed_at"}`),
+repris par la carte « Vault » de l'onglet État.
+
+À savoir : un document retiré disparaît du vault et de l'index, mais reste dans
+l'historique git de la forge et des clones.
 
 ## Porte d'entrée
 
@@ -227,6 +251,7 @@ docker exec brain-admin python /app/update.py check
 | `LLM_MODEL` | `openai/gpt-4o-mini` | LLM extraction + requête LightRAG |
 | `BRAIN_USER` / `BRAIN_PASSWORD` | `thierry` / aléatoire | compte admin Forgejo créé par `setup.sh` |
 | `VAULT_REPO` | `shared-memory` | nom du dépôt vault sur la forge |
+| `FORGE_URL` | `http://forgejo:3000` | adresse de la forge vue de la gateway, pour l'envoi du vault |
 | `VAULT_DIR` | (obligatoire pour la gateway) | chemin absolu du vault sur l'hôte, monté sur `/vault` dans la gateway |
 | `POSTGRES_PASSWORD` | `brain` | mot de passe de Postgres ; la base n'est publiée sur aucun port |
 | `WORKERS` | `1` | nombre de workers de conversion et d'indexation de la gateway |

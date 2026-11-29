@@ -134,9 +134,15 @@ def status() -> dict:
     ps = docker("ps", "--format", "{{.Names}}|{{.Status}}|{{.Ports}}")
     containers = [dict(zip(("name", "status", "ports"), l.split("|")))
                   for l in ps.splitlines() if l]
+    # Etat de l envoi du vault vers la forge, tenu par la gateway ; None si elle
+    # ne repond pas.
+    gateway = update.http_json(update.GATEWAY_URL + "/health", timeout=5) or {}
+    vault = gateway.get("vault") if isinstance(gateway.get("vault"), dict) else None
     return {"host": os.uname().nodename, "mem": mem,
             "disk": {"total": df.total, "used": df.used, "free": df.free},
-            "brain_host": env.get("BRAIN_HOST", ""), "containers": containers}
+            "brain_host": env.get("BRAIN_HOST", ""), "containers": containers,
+            "vault": vault, "vault_repo": env.get("VAULT_REPO", "shared-memory"),
+            "brain_user": env.get("BRAIN_USER", "")}
 
 
 # ---------------------------------------------------------------- wifi

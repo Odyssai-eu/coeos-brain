@@ -1,8 +1,9 @@
 FROM python:3.11-slim
 
-# poppler-utils : pdftotext, pdfinfo, pdftoppm (PDF et scans) ; pandoc : DOCX, PPTX.
+# poppler-utils : pdftotext, pdfinfo, pdftoppm (PDF et scans) ; pandoc : DOCX, PPTX ;
+# git : le vault est un depot, pousse vers la forge de la box (vaultsync.py).
 RUN apt-get update \
- && apt-get install -y --no-install-recommends poppler-utils pandoc \
+ && apt-get install -y --no-install-recommends poppler-utils pandoc git \
  && rm -rf /var/lib/apt/lists/*
 # httpx : seulement pour les tests HTTP joues dans le conteneur (TestClient).
 RUN pip install --no-cache-dir fastapi "uvicorn[standard]" python-multipart \

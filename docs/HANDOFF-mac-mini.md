@@ -62,9 +62,12 @@ Clés & modèles (écrit `.env`, restart auto de LightRAG, listes de modèles ti
 OpenRouter), Services (restart via docker.sock), Liens (Forgejo, LightRAG).
 
 **Vault** : clone de travail `~/shared-memory` (repo `thierry/shared-memory` sur la
-forge du mini, HEAD `c17af41`). `daily/` et `knowledge/` sont gitignored : la forge
-porte l'outillage, pas la mémoire. Ingestion : `scripts/rag_sync.py` avec
-`MEMORY_LIGHTRAG_URL=http://localhost:8767`.
+forge du mini). Depuis la v0.6.0, la gateway commite et pousse seule vers la forge
+tout ce qu'elle écrit dans `sources/`, `originals/`, `daily/` et `knowledge/`
+(`gateway/vaultsync.py`, état dans `GET /health`, champ `vault`) : la forge porte la
+mémoire, et Thierry la lit dans Obsidian depuis un clone. Le clone de travail de
+l'hôte et celui de la gateway sont le même dossier : un `git commit` à la main sur
+l'hôte reste possible, la gateway ne touche qu'à ces quatre dossiers.
 
 ## 4. Opérations courantes
 
