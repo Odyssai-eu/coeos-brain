@@ -87,9 +87,9 @@ class ParseRagContextTests(unittest.TestCase):
              "content": "Au niveau europeen..."},
         ])
 
-    def test_repli_brut(self):
-        self.assertEqual(memory.parse_rag_context("Texte libre sans JSON."),
-                         [{"path": "", "content": "Texte libre sans JSON."}])
+    def test_texte_sans_passage(self):
+        # Un message de LightRAG n est pas un passage de document.
+        self.assertEqual(memory.parse_rag_context("Texte libre sans JSON."), [])
 
     def test_texte_vide(self):
         self.assertEqual(memory.parse_rag_context(""), [])
@@ -133,6 +133,10 @@ class RagChunksTests(VaultTestCase):
 
     def test_sans_resultat(self):
         self.urlopen.return_value = _response({"response": memory.NO_CTX})
+        self.assertEqual(memory.rag_chunks("rien", 3), [])
+        # Reponse reelle de LightRAG 1.4.16 sur un index vide.
+        self.urlopen.return_value = _response({"response": (
+            "Sorry, I'm not able to provide an answer to that question.[no-context]")})
         self.assertEqual(memory.rag_chunks("rien", 3), [])
         self.urlopen.return_value = _response({"response": ""})
         self.assertEqual(memory.rag_chunks("rien", 3), [])

@@ -34,6 +34,9 @@ DEDUP_DAYS = 7
 RAG_TIMEOUT_SEC = 20
 RAG_PASSAGE_CHARS = 1200
 NO_CTX = "No relevant context found for the query."
+# Reponse de LightRAG quand l index est vide ou que rien ne correspond :
+# « Sorry, I'm not able to provide an answer to that question.[no-context] ».
+NO_CONTEXT_MARK = "[no-context]"
 
 STOPWORDS = set(
     "a an and are as at be by for from how in is it of on or that the this to was what "
@@ -203,8 +206,8 @@ def parse_rag_context(text):
         match = _REF_LINE.match(line)
         if match:
             refs[match.group(1)] = match.group(2).strip()
-    if not passages:
-        return [{"path": "", "content": text.strip()}]
+    # Un texte sans passage lisible n est pas un passage : LightRAG y met ses
+    # messages (« pas de contexte »), jamais du contenu de document.
     return [{"path": refs.get(ref_id, ""), "content": content}
             for ref_id, content in passages]
 
@@ -232,9 +235,12 @@ def rag_chunks(query, limit):
     except Exception as e:  # toute erreur : la recherche par mots-cles reste disponible
         log.warning("LightRAG indisponible pour memory_search : %s: %s", type(e).__name__, e)
         return []
-    if not text or text == NO_CTX:
+    if not text or text == NO_CTX or NO_CONTEXT_MARK in text:
         return []
-    return parse_rag_context(text)[:limit]
+    chunks = parse_rag_context(text)
+    if not chunks:
+        log.warning("contexte LightRAG sans passage lisible : %s", text[:200])
+    return chunks[:limit]
 
 
 def _passage_text(content):
