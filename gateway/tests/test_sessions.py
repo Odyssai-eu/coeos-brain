@@ -300,11 +300,15 @@ class BuildPromptTests(unittest.TestCase):
         prompt = sessions.build_prompt("**User:** CONTEXTE-TEST")
         self.assertIn("<conversation>\n**User:** CONTEXTE-TEST\n</conversation>", prompt)
 
-    def test_phrase_sur_la_langue(self):
+    def test_regle_de_langue_en_dernier(self):
+        # Placee au milieu de la consigne, le modele de la box l ignorait : elle doit
+        # rester la derniere chose lue, apres la conversation.
         prompt = sessions.build_prompt("x")
-        self.assertIn("Only include sections that have actual content. Write the entry "
-                      "in the language of the conversation; keep the section headings above "
-                      "in English, exactly as written.", prompt)
+        regle = ("Language: write every sentence of the entry in the language the user "
+                 "writes in\n(a conversation in French gives an entry in French). Only the "
+                 "five section\nheadings stay in English, exactly as written above.")
+        self.assertTrue(prompt.endswith(regle), prompt[-300:])
+        self.assertGreater(prompt.index(regle), prompt.index("</conversation>"))
 
     def test_consigne_flush_ok(self):
         self.assertIn("respond with exactly: FLUSH_OK", sessions.build_prompt("x"))
