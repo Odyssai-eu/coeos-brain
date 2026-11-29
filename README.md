@@ -122,6 +122,19 @@ curl -X POST http://<BRAIN_HOST>/inbox/<id>/retry
 curl http://<BRAIN_HOST>/health
 ```
 
+Supprimer un document, par son `id` :
+
+```bash
+curl -X DELETE http://<BRAIN_HOST>/inbox/<id>
+```
+
+La réponse (202) passe le document à l'état `deleting` : le worker le retire de
+l'index LightRAG, puis supprime sa note et son original du vault, puis sa ligne
+du catalogue. LightRAG supprime en arrière-plan et refuse quand il indexe : le
+worker repasse toutes les quinze secondes jusqu'au bout. Un document en cours
+de traitement répond 409. La suppression n'est pas offerte par MCP : un texte
+lu en mémoire ne doit pas pouvoir faire effacer des documents.
+
 Avec `ADMIN_OPEN` différent de `true`, ajouter `-H "X-Admin-Token: <token>"`
 (contenu de `.admin-token`). Un fichier déjà reçu renvoie `"duplicate": true`.
 

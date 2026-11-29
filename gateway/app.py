@@ -20,6 +20,7 @@ import clip
 import intake
 import mcp_http
 import worker
+from hostcheck import host_refusal
 from fastapi import FastAPI, HTTPException, Request
 from fastapi.responses import JSONResponse
 from starlette.concurrency import run_in_threadpool
@@ -31,7 +32,7 @@ logging.basicConfig(level=logging.INFO,
                     format="%(asctime)s %(levelname)s %(name)s %(message)s")
 log = logging.getLogger("gateway")
 
-STATUSES = ("queued", "processing", "done", "failed")
+STATUSES = ("queued", "processing", "done", "failed", "deleting")
 DB_ESSAIS = 30
 DB_ATTENTE = 2
 
@@ -173,6 +174,26 @@ def inbox_retry(doc_id: str) -> dict:
     if not db.retry(doc_id):
         raise HTTPException(409, "entree deja relancee ou en cours de traitement")
     return {"id": str(row["id"]), "status": "queued"}
+
+
+@app.delete("/inbox/{doc_id}", status_code=202)
+def inbox_delete(doc_id: str, request: Request) -> dict:
+    """Retire un document de la memoire : index, note, original et catalogue.
+
+    La suppression est un etat de la file (deleting) : LightRAG supprime en
+    arriere-plan et refuse quand il est occupe, le worker repasse jusqu au bout.
+    """
+    refus = host_refusal(request.headers.get("host"), request.headers.get("origin"),
+                         config.get("BRAIN_HOST"))
+    if refus is not None:
+        raise HTTPException(403, refus)
+    if db.get(doc_id) is None:
+        raise HTTPException(404, "entree inconnue")
+    row = db.mark_deleting(doc_id)
+    if row is None:
+        raise HTTPException(
+            409, "document en cours de traitement : reessayer dans un instant")
+    return {"id": str(row["id"]), "status": row["status"], "title": row["title"]}
 
 
 @app.get("/documents")

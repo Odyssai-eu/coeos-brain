@@ -14,6 +14,7 @@ import threading
 import time
 import unicodedata
 import urllib.error
+import urllib.parse
 import urllib.request
 from datetime import datetime
 from pathlib import Path
@@ -105,6 +106,98 @@ def send_to_lightrag(text: str, file_source: str) -> str | None:
         raise RuntimeError("index : reponse non JSON") from exc
     track = payload.get("track_id") if isinstance(payload, dict) else None
     return str(track) if track else None
+
+
+def lightrag_doc_ids(track: str) -> list[str]:
+    """Identifiants LightRAG des documents rattachés à un track_id. [] si absent (404)."""
+    base = config.LIGHTRAG_URL
+    headers: dict[str, str] = {}
+    key = config.lightrag_api_key()
+    if key:
+        headers["X-API-Key"] = key
+    url = f"{base}/documents/track_status/{urllib.parse.quote(track, safe='')}"
+    req = urllib.request.Request(url, headers=headers, method="GET")
+    try:
+        with urllib.request.urlopen(req, timeout=30) as resp:
+            raw = resp.read()
+    except urllib.error.HTTPError as exc:
+        if exc.code == 404:
+            return []
+        raise RuntimeError(f"index : HTTP {exc.code}") from exc
+    except (urllib.error.URLError, OSError) as exc:
+        reason = getattr(exc, "reason", None) or exc
+        raise RuntimeError(f"index : {str(reason)[:200]}") from exc
+    try:
+        payload = json.loads(raw or b"{}")
+        return [str(doc["id"]) for doc in payload["documents"]]
+    except (ValueError, KeyError, TypeError) as exc:
+        raise RuntimeError("index : reponse illisible") from exc
+
+
+def lightrag_delete(doc_ids: list[str]) -> str:
+    """Demande à LightRAG de supprimer ces documents. Rend son statut
+    (deletion_started, busy ou not_allowed)."""
+    base = config.LIGHTRAG_URL
+    body = json.dumps({"doc_ids": doc_ids, "delete_file": False,
+                       "delete_llm_cache": True}).encode("utf-8")
+    headers = {"Content-Type": "application/json"}
+    key = config.lightrag_api_key()
+    if key:
+        headers["X-API-Key"] = key
+    req = urllib.request.Request(f"{base}/documents/delete_document", data=body,
+                                 headers=headers, method="DELETE")
+    try:
+        with urllib.request.urlopen(req, timeout=60) as resp:
+            raw = resp.read()
+    except urllib.error.HTTPError as exc:
+        raise RuntimeError(f"index : HTTP {exc.code}") from exc
+    except (urllib.error.URLError, OSError) as exc:
+        reason = getattr(exc, "reason", None) or exc
+        raise RuntimeError(f"index : {str(reason)[:200]}") from exc
+    try:
+        payload = json.loads(raw or b"{}")
+        return str(payload["status"])
+    except (ValueError, KeyError, TypeError) as exc:
+        raise RuntimeError("index : reponse illisible") from exc
+
+
+def vault_file(rel: str | None) -> Path | None:
+    """Chemin absolu d'un fichier du vault qu'on peut supprimer (strictement sous
+    sources/ ou originals/), ou None. Un chemin qui sort du vault (.., absolu, lien
+    symbolique) donne None."""
+    if not rel:
+        return None
+    root = config.VAULT_DIR.resolve()
+    try:
+        path = (config.VAULT_DIR / rel).resolve()
+    except (OSError, RuntimeError):
+        return None
+    for folder in ("sources", "originals"):
+        if (root / folder).resolve() in path.parents:
+            return path
+    return None
+
+
+def forget(doc: dict) -> bool:
+    """Une passe de suppression : index, note, original, puis ligne en base.
+    True quand le document a entièrement disparu, False quand il faut repasser plus tard.
+    Peut lever une exception (l'appelant note l'erreur)."""
+    track = doc.get("rag_track")
+    if track and config.LIGHTRAG_URL:
+        ids = lightrag_doc_ids(track)
+        if ids:
+            status = lightrag_delete(ids)
+            if status in ("deletion_started", "busy"):
+                log.info("suppression de %s en attente dans l'index : %s", track, status)
+                return False
+            raise RuntimeError(f"index : suppression refusee ({status})")
+    for rel in (doc.get("source_path"), doc.get("original_path")):
+        path = vault_file(rel)
+        if path is not None:
+            path.unlink(missing_ok=True)
+    import db
+    db.remove(str(doc["id"]))
+    return True
 
 
 # ---------------------------------------------------------------- traitement
@@ -210,12 +303,25 @@ def run_forever(stop: threading.Event) -> None:
                     log.warning("%d travaux bloques remis en file", recovered)
                 next_requeue = time.monotonic() + REQUEUE_EVERY_SECONDS
             doc = db.claim()
+            doomed = None if doc is not None else db.claim_deleting()
         except Exception:
             log.exception("erreur de base dans la boucle de travail")
             stop.wait(5)
             continue
         if doc is None:
-            stop.wait(2)
+            if doomed is None:
+                stop.wait(2)
+                continue
+            try:
+                forget(doomed)
+            except Exception as exc:
+                log.exception("echec de la suppression %s", doomed.get("id"))
+                message = str(exc) or type(exc).__name__
+                try:
+                    db.delete_error(str(doomed["id"]), message)
+                except Exception:
+                    log.exception("impossible de noter l'echec de suppression %s",
+                                  doomed.get("id"))
             continue
         try:
             process(doc)

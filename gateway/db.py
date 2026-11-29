@@ -16,7 +16,7 @@ from psycopg_pool import ConnectionPool
 
 import config
 
-STATUSES = ("queued", "processing", "done", "failed")
+STATUSES = ("queued", "processing", "done", "failed", "deleting")
 
 _SCHEMA = [
     """CREATE TABLE IF NOT EXISTS spaces (
@@ -33,7 +33,7 @@ _SCHEMA = [
       origin text NOT NULL,
       title text NOT NULL,
       status text NOT NULL DEFAULT 'queued'
-        CHECK (status IN ('queued','processing','done','failed')),
+        CHECK (status IN ('queued','processing','done','failed','deleting')),
       error text,
       attempts int NOT NULL DEFAULT 0,
       original_path text,
@@ -48,6 +48,21 @@ _SCHEMA = [
     "CREATE INDEX IF NOT EXISTS documents_queue ON documents (created_at) WHERE status = 'queued'",
     "CREATE INDEX IF NOT EXISTS documents_recent ON documents (space_id, created_at DESC)",
     "INSERT INTO spaces (slug, name) VALUES ('perso', 'Personnel') ON CONFLICT DO NOTHING",
+    # Bases deja creees : le CHECK de status doit accepter 'deleting'. Rejouable, et
+    # sans effet (ni verrou, ni relecture de la table) quand c'est deja le cas.
+    """DO $$
+    BEGIN
+      IF NOT EXISTS (
+        SELECT 1 FROM pg_constraint
+         WHERE conname = 'documents_status_check'
+           AND conrelid = 'documents'::regclass
+           AND position('deleting' in pg_get_constraintdef(oid)) > 0
+      ) THEN
+        ALTER TABLE documents DROP CONSTRAINT IF EXISTS documents_status_check;
+        ALTER TABLE documents ADD CONSTRAINT documents_status_check
+          CHECK (status IN ('queued','processing','done','failed','deleting'));
+      END IF;
+    END $$""",
 ]
 
 _SELECT_DOC = (
@@ -69,6 +84,28 @@ WITH claimed AS (
      SELECT id FROM documents
       WHERE status = 'queued'
       ORDER BY created_at
+      LIMIT 1
+      FOR UPDATE SKIP LOCKED
+   )
+  RETURNING *
+)
+SELECT c.*, s.slug AS space
+  FROM claimed c
+  JOIN spaces s ON s.id = c.space_id
+"""
+
+# Meme forme que _CLAIM_SQL, pour les suppressions. updated_at n'est pas touché.
+_CLAIM_DELETING_SQL = """
+WITH claimed AS (
+  UPDATE documents
+     SET locked_at = now(),
+         attempts = attempts + 1
+   WHERE id = (
+     SELECT id FROM documents
+      WHERE status = 'deleting'
+        AND (locked_at IS NULL
+             OR locked_at < now() - make_interval(secs => %s))
+      ORDER BY updated_at
       LIMIT 1
       FOR UPDATE SKIP LOCKED
    )
@@ -276,3 +313,54 @@ def requeue_stale(minutes: int = 30) -> int:
             (int(minutes),),
         )
         return cur.rowcount
+
+
+def mark_deleting(doc_id: str) -> dict | None:
+    """'queued', 'done' ou 'failed' -> 'deleting'. Rend la ligne si elle est 'deleting'
+    (ou vient de l'être), None si elle est 'processing', inconnue ou mal formée."""
+    uid = _uid(doc_id)
+    if uid is None:
+        return None
+    with pool().connection() as conn:
+        conn.execute(
+            """UPDATE documents
+                  SET status = 'deleting',
+                      locked_at = NULL,
+                      error = NULL,
+                      attempts = 0,
+                      updated_at = now()
+                WHERE id = %s AND status IN ('queued', 'done', 'failed')""",
+            (uid,),
+        )
+        return _one(conn, "WHERE d.id = %s AND d.status = 'deleting'", (uid,))
+
+
+def claim_deleting(retry_seconds: int = 15) -> dict | None:
+    """Prend le plus ancien 'deleting' non verrouillé (ou verrouillé depuis plus de
+    `retry_seconds`). None s'il n'y en a pas."""
+    with pool().connection() as conn:
+        return conn.execute(_CLAIM_DELETING_SQL, (int(retry_seconds),)).fetchone()
+
+
+def delete_error(doc_id: str, error: str) -> None:
+    """Note l'erreur d'une tentative de suppression ; le statut reste 'deleting'."""
+    uid = _uid_or_raise(doc_id)
+    with pool().connection() as conn:
+        conn.execute(
+            """UPDATE documents
+                  SET error = %s,
+                      updated_at = now()
+                WHERE id = %s AND status = 'deleting'""",
+            (str(error)[:1000], uid),
+        )
+
+
+def remove(doc_id: str) -> bool:
+    """Supprime la ligne si elle est 'deleting'. True si une ligne a été supprimée."""
+    uid = _uid(doc_id)
+    if uid is None:
+        return False
+    with pool().connection() as conn:
+        cur = conn.execute(
+            "DELETE FROM documents WHERE id = %s AND status = 'deleting'", (uid,))
+        return cur.rowcount == 1
