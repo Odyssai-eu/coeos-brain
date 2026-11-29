@@ -13,6 +13,7 @@ RUN pip install --no-cache-dir fastapi "uvicorn[standard]" python-multipart \
 ENV HOME=/tmp PYTHONDONTWRITEBYTECODE=1
 
 COPY *.py /app/
+COPY static /app/static
 COPY tests /app/tests
 EXPOSE 8000
 CMD ["uvicorn", "app:app", "--host", "0.0.0.0", "--port", "8000", "--app-dir", "/app"]

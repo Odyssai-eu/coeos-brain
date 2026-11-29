@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import logging
 import os
+import secrets
 import shutil
 import subprocess
 import threading
@@ -268,6 +269,44 @@ def provider_models(provider_id: str, kind: str = "chat") -> dict:
         return {"models": providers.list_models(provider, kind)}
     except providers.SettingsError as exc:
         raise HTTPException(502, str(exc))
+
+
+# ---------------------------------------------------------------- bouton du navigateur
+# Le favori « Mémoriser » porte un jeton propre : sans lui, une page web
+# quelconque pourrait faire écrire dans la mémoire en ouvrant la fenêtre /clip.
+CLIP_TOKEN_FILE = BRAIN_DIR / "runtime" / "clip-token"
+
+
+def _clip_token(renew: bool = False) -> str:
+    if not renew:
+        try:
+            token = CLIP_TOKEN_FILE.read_text(encoding="utf-8").strip()
+            if token:
+                return token
+        except OSError:
+            pass
+    token = secrets.token_urlsafe(24)
+    CLIP_TOKEN_FILE.parent.mkdir(parents=True, exist_ok=True)
+    tmp = CLIP_TOKEN_FILE.with_name(CLIP_TOKEN_FILE.name + ".tmp")
+    tmp.write_text(token + "\n", encoding="utf-8")
+    tmp.chmod(0o600)
+    try:   # la gateway lit ce fichier sous le compte proprietaire du dossier
+        owner = BRAIN_DIR.stat()
+        os.chown(tmp, owner.st_uid, owner.st_gid)
+    except OSError:
+        pass
+    os.replace(tmp, CLIP_TOKEN_FILE)
+    return token
+
+
+@app.get("/api/pin")
+def pin_get() -> dict:
+    return {"token": _clip_token()}
+
+
+@app.post("/api/pin/reset")
+def pin_reset() -> dict:
+    return {"token": _clip_token(renew=True)}
 
 
 # ---------------------------------------------------------------- services

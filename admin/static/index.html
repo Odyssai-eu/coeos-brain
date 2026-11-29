@@ -66,6 +66,10 @@ button:disabled { opacity:.5; cursor:default; }
   .track div { animation:none; width:100%; opacity:.5; }
 }
 @media (max-width:560px) { #updbar { flex-wrap:wrap; } }
+a.pin { background:var(--accent); color:#06121f; border-radius:6px; padding:7px 14px;
+        font-size:13px; font-weight:600; text-decoration:none; cursor:grab; white-space:nowrap; }
+ol.steps { margin:10px 0 0; padding-left:20px; color:var(--dim); font-size:13px; }
+ol.steps li { padding:2px 0; }
 .links { display:flex; gap:10px; flex-wrap:wrap; }
 .links a { color:var(--accent); text-decoration:none; border:1px solid var(--line);
            padding:7px 12px; border-radius:6px; }
@@ -418,7 +422,52 @@ function loadLiens(){
       <a href="http://${h}:8767" target="_blank">LightRAG — mémoire (8767)</a>
     </div>
     <div class="msg dim">L'interface LightRAG dédiée du projet coeos-brain
-    arrivera plus tard (handoff à venir).</div></div>`;
+    arrivera plus tard (handoff à venir).</div></div>
+    <div class="card" id="pincard"><h2>Bouton du navigateur</h2>
+      <p class="dim">Chargement…</p></div>`;
+  loadPin();
+}
+
+/* ---------------- bouton du navigateur ---------------- */
+// Le favori ouvre une petite fenêtre de la box et lui remet la page telle que
+// le navigateur la voit. BASE est l'adresse tapée ici, comme pour les liens.
+function pinCode(base, token){
+  return "(function(){var B='"+base+"',K='"+token+"',d=document,u=location.href," +
+    "w=window.open(B+'/clip?url='+encodeURIComponent(u)+'&title='+encodeURIComponent(d.title)+'#'+K,'coeos_clip','width=440,height=280');" +
+    "if(!w){alert('La fen\u00eatre de la box est bloqu\u00e9e : autoriser les fen\u00eatres surgissantes pour ce site, puis recommencer.');return}" +
+    "function h(e){if(e.source!==w||e.origin!==B||e.data!=='coeos-clip-ready')return;" +
+    "removeEventListener('message',h);" +
+    "var t=(d.contentType||'text/html').indexOf('html')<0?'':d.documentElement.outerHTML;" +
+    "w.postMessage({type:'coeos-clip',url:u,title:d.title,html:t},B)}" +
+    "addEventListener('message',h)})()";
+}
+async function loadPin(renew){
+  const card = $('#pincard');
+  if (!card) return;
+  let token;
+  try { token = (await api(renew ? '/pin/reset' : '/pin', renew ? {method:'POST'} : {})).token; }
+  catch(e){
+    card.innerHTML = `<h2>Bouton du navigateur</h2><div class="msg ko">Bouton indisponible : ${esc(e.message)}</div>
+      <button class="ghost" onclick="loadPin()" style="margin-top:10px">Réessayer</button>`;
+    return;
+  }
+  const href = 'javascript:' + encodeURIComponent(pinCode('http://'+location.hostname, token));
+  card.innerHTML = `<h2>Bouton du navigateur</h2>
+    <div class="row"><span class="grow">Pour garder en mémoire la page web que vous consultez, d'un clic.</span>
+      <a class="pin" href="${esc(href)}" title="À faire glisser dans la barre de favoris"
+         onclick="alert('Faire glisser ce bouton dans la barre de favoris du navigateur, puis cliquer dessus depuis la page à garder.');return false">Mémoriser</a></div>
+    <ol class="steps">
+      <li>Afficher la barre de favoris du navigateur.</li>
+      <li>Y faire glisser le bouton « Mémoriser » ci-dessus.</li>
+      <li>Sur une page à garder, cliquer sur ce favori : une petite fenêtre confirme, puis se ferme.</li>
+    </ol>
+    <div class="msg dim">La page part vers la box telle que vous la voyez, y compris derrière une connexion. Rien ne sort de votre réseau à cette étape.</div>
+    <div class="row" style="margin-top:8px"><span class="grow dim" style="font-size:12px">Régénérer désactive les boutons déjà installés.</span>
+      <button class="ghost" onclick="pinRenew()">Régénérer</button></div>
+    ${renew ? '<div class="msg ok">Nouveau bouton prêt : remplacer l’ancien favori par celui-ci.</div>' : ''}`;
+}
+function pinRenew(){
+  if (confirm('Régénérer le bouton ? Les favoris « Mémoriser » déjà installés cesseront de fonctionner.')) loadPin(true);
 }
 
 document.querySelectorAll('#tabs button').forEach(b => b.onclick = () => {

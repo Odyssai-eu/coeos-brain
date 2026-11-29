@@ -156,3 +156,19 @@ async def from_text(texte: str, title: str | None, space: str) -> dict:
     await run_in_threadpool(_write_atomic, config.VAULT_DIR / rel,
                             texte.encode("utf-8"))
     return await _enqueue_stored(space, "text", libelle, libelle, sha, rel)
+
+
+async def from_page(url: str, html: str, title: str | None, space: str) -> dict:
+    """Page captee dans le navigateur : son HTML est archive tel quel, rien n est
+    retelecharge (la box ne verrait pas une page derriere une connexion).
+
+    Meme cle de doublon que from_url : une adresse deja memorisee n est pas reprise.
+    """
+    sha = hashlib.sha256(("url:" + url).encode("utf-8")).hexdigest()
+    existant = await run_in_threadpool(db.find, space, sha)
+    if existant is not None:
+        return _accepted(existant, False)
+    rel = worker.original_relpath(space, "page.html", sha, _now())
+    await run_in_threadpool(_write_atomic, config.VAULT_DIR / rel,
+                            html.encode("utf-8"))
+    return await _enqueue_stored(space, "url", url, title or url, sha, rel)

@@ -160,7 +160,13 @@ def process(doc: dict) -> None:
         note_rel = source_path
     else:
         original_path = doc.get("original_path")
-        if kind == "url":
+        page = config.VAULT_DIR / original_path if original_path else None
+        if (kind == "url" and page is not None and page.is_file()
+                and page.suffix.lower() in config.HTML_SUFFIXES):
+            # Page captee par le bouton du navigateur : le HTML recu fait foi.
+            converted_title, markdown = convert.html_to_markdown(
+                page.read_text(encoding="utf-8", errors="replace"), doc["origin"])
+        elif kind == "url":
             converted = convert.convert_url(doc["origin"])
             if converted.original_bytes is not None:
                 name = converted.original_name or "document"

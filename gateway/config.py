@@ -16,6 +16,8 @@ VAULT_DIR = Path(os.environ.get("VAULT_DIR", "/vault"))
 ENV_FILE = BRAIN_DIR / ".env"
 TOKEN_FILE = BRAIN_DIR / ".admin-token"
 SETTINGS_FILE = BRAIN_DIR / "runtime" / "settings.json"
+CLIP_TOKEN_FILE = BRAIN_DIR / "runtime" / "clip-token"
+MAX_CLIP_BYTES = int(os.environ.get("MAX_CLIP_BYTES", str(20 * 1024 * 1024)))
 
 DATABASE_URL = os.environ.get(
     "DATABASE_URL", "postgresql://brain:brain@postgres:5432/brain")
@@ -59,6 +61,14 @@ def open_mode() -> bool:
 def admin_token() -> str | None:
     try:
         return TOKEN_FILE.read_text(encoding="utf-8").strip() or None
+    except OSError:
+        return None
+
+
+def clip_token() -> str | None:
+    """Jeton du bouton du navigateur, cree par l admin ; None tant qu il n existe pas."""
+    try:
+        return CLIP_TOKEN_FILE.read_text(encoding="utf-8").strip() or None
     except OSError:
         return None
 

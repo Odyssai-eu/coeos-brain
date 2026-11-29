@@ -16,6 +16,7 @@ from datetime import datetime
 
 import config
 import db
+import clip
 import intake
 import mcp_http
 import worker
@@ -86,11 +87,14 @@ async def lifespan(_app: FastAPI):
 app = FastAPI(title="brain-gateway", docs_url=None, redoc_url=None,
               lifespan=lifespan)
 app.include_router(mcp_http.router)
+app.include_router(clip.router)
 
 
 @app.middleware("http")
 async def auth(request: Request, call_next):
-    if request.url.path == "/health" or config.open_mode():
+    # /clip (bouton du navigateur) s authentifie par son propre jeton : une
+    # fenetre ouverte par un favori ne peut pas envoyer d en-tete.
+    if request.url.path in ("/health", "/clip") or config.open_mode():
         return await call_next(request)
     attendu = config.admin_token()
     if attendu is None:

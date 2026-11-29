@@ -1,0 +1,108 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="referrer" content="no-referrer">
+<title>Mémoriser une page</title>
+<style>
+:root { --bg:#0f1216; --card:#171c22; --line:#242c35; --txt:#dde3ea;
+        --dim:#8a94a0; --accent:#4da3ff; --ok:#3fb96f; --ko:#d9534f; }
+* { box-sizing:border-box; }
+html, body { height:100%; }
+body { margin:0; background:var(--bg); color:var(--txt); display:flex;
+       align-items:center; justify-content:center; padding:20px;
+       font:14px/1.5 -apple-system,"Segoe UI",Roboto,sans-serif; }
+main { width:100%; max-width:400px; }
+h1 { font-size:16px; margin:0 0 6px; }
+h1.ok { color:var(--ok); } h1.ko { color:var(--ko); }
+p { margin:0 0 6px; color:var(--dim); font-size:13px; overflow-wrap:anywhere; }
+p.title { color:var(--txt); }
+.track { height:2px; margin-top:14px; overflow:hidden; border-radius:2px; }
+.track div { height:100%; width:35%; background:var(--accent); border-radius:2px;
+             animation:slide 1.6s ease-in-out infinite; }
+@keyframes slide { from { transform:translateX(-100%); } to { transform:translateX(290%); } }
+@media (prefers-reduced-motion: reduce) { .track div { animation:none; width:100%; opacity:.5; } }
+button, a.btn { display:inline-block; margin-top:12px; background:none; color:var(--txt);
+         border:1px solid var(--line); border-radius:6px; padding:6px 12px;
+         font:inherit; font-size:13px; cursor:pointer; text-decoration:none; }
+</style>
+</head>
+<body>
+<main id="box" role="status" aria-live="polite">
+  <h1>Lecture de la page</h1>
+  <div class="track"><div></div></div>
+</main>
+<script>
+// Fenêtre ouverte par le bouton du navigateur. Elle reçoit de la page d'origine
+// son adresse, son titre et son HTML, puis les remet à la box (POST /clip).
+// Si le HTML n'arrive pas (page qui isole ses fenêtres), l'adresse seule part
+// et la box télécharge la page elle-même.
+const query = new URLSearchParams(location.search);
+const token = location.hash.slice(1);
+const fallback = {url: query.get('url') || '', title: query.get('title') || ''};
+try { history.replaceState(null, '', location.pathname); } catch (e) {}
+
+const box = document.getElementById('box');
+function esc(s){ return String(s).replace(/[&<>"]/g,
+  c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c])); }
+function show(cls, head, lines, extra){
+  box.innerHTML = `<h1 class="${cls}">${esc(head)}</h1>` +
+    lines.filter(Boolean).map((l, i) => `<p class="${i === 0 && cls !== 'ko' ? 'title' : ''}">${esc(l)}</p>`).join('') +
+    (extra || '');
+}
+function closeSoon(){ setTimeout(() => window.close(), 3500); }
+
+let sent = false;
+async function send(payload){
+  if (sent) return;
+  sent = true;
+  show('', 'Envoi à la box', [payload.title || payload.url], '<div class="track"><div></div></div>');
+  let reply, status;
+  try {
+    const r = await fetch('/clip', {method: 'POST',
+      headers: {'Content-Type': 'application/json', 'X-Clip-Token': token},
+      body: JSON.stringify(payload)});
+    status = r.status;
+    reply = await r.json();
+  } catch (e) {
+    show('ko', 'La box ne répond pas', ['Vérifier que la box est allumée et sur le même réseau, puis recommencer.'],
+         '<button onclick="window.close()">Fermer</button>');
+    return;
+  }
+  if (status !== 200){
+    show('ko', 'Page non mémorisée', [reply.error || ('erreur ' + status)],
+         '<button onclick="window.close()">Fermer</button>');
+    return;
+  }
+  if (reply.duplicate){
+    show('ok', 'Déjà dans la mémoire', [reply.title, 'Cette adresse a déjà été mémorisée : rien n’a été ajouté.']);
+  } else if (reply.mode === 'page'){
+    show('ok', 'Page mémorisée', [reply.title, 'Elle sera trouvable dans quelques minutes.']);
+  } else {
+    show('ok', 'Adresse mémorisée', [reply.title,
+      'Le contenu de la page n’a pas pu être lu ici : la box va la télécharger elle-même. Une page protégée par une connexion ne sera pas lisible.']);
+  }
+  closeSoon();
+}
+
+if (!fallback.url){
+  show('', 'Bouton du navigateur', ['Cette fenêtre s’ouvre en cliquant sur le favori « Mémoriser ».',
+       'Le favori s’installe depuis la page d’administration de la box, onglet Liens.'],
+       `<a class="btn" href="http://${esc(location.hostname)}:8080">Ouvrir l’administration</a>`);
+} else {
+  addEventListener('message', e => {
+    if (e.source !== window.opener) return;
+    const d = e.data;
+    if (!d || d.type !== 'coeos-clip' || typeof d.url !== 'string') return;
+    send({url: d.url, title: typeof d.title === 'string' ? d.title : '',
+          html: typeof d.html === 'string' ? d.html : ''});
+  });
+  if (window.opener){
+    try { window.opener.postMessage('coeos-clip-ready', '*'); } catch (e) {}
+  }
+  setTimeout(() => send(fallback), window.opener ? 4000 : 0);
+}
+</script>
+</body>
+</html>
