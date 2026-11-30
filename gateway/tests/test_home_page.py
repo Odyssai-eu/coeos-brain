@@ -124,6 +124,13 @@ class HomePageStaticTest(unittest.TestCase):
                       self.html)
         self.assertIn("call('DELETE', '/note?path=' + encodeURIComponent(note.path))", self.html)
 
+    def test_lien_permanent_vers_le_wiki(self):
+        self.assertIn('<a id="wiki" class="ghostlink" href="#note=knowledge%2Findex.md">Wiki</a>',
+                      self.html)
+        self.assertIn("const WIKI_INDEX = 'knowledge/index.md';", self.html)
+        self.assertIn("Le wiki est encore vide", self.html)
+        self.assertIn("res.status === 404 && path === WIKI_INDEX", self.html)
+
     def test_messages_de_la_fiche(self):
         for msg in ("Fiche enregistrée.", "Fiche retirée du wiki.",
                     "Enregistrer ou annuler la modification avant de fermer.",
