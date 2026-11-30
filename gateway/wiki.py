@@ -364,6 +364,139 @@ def write_index() -> None:
     worker._write_atomic(INDEX_PATH, index_markdown(catalog()))
 
 
+# ------------------------------------------- correction et retrait d une fiche
+
+MAX_FICHE_CHARS = 50_000
+FICHES_DIR = "knowledge/concepts"
+BUSY_MSG = "Le wiki est en cours de compilation : réessayer dans un instant."
+
+
+class WikiMissing(WikiError):
+    """Fiche introuvable."""
+
+
+class WikiRefused(WikiError):
+    """Texte refuse."""
+
+
+class WikiBusy(WikiError):
+    """Compilation en cours."""
+
+
+class WikiChanged(WikiError):
+    """La fiche a change depuis sa lecture."""
+
+
+def _today() -> str:
+    """Date du jour, ISO. Fonction a part pour les tests."""
+    return datetime.now().astimezone().strftime("%Y-%m-%d")
+
+
+def fiche_path(path: str) -> str | None:
+    """Chemin relatif au vault (knowledge/concepts/<nom>.md) d une fiche existante, sinon None."""
+    if not isinstance(path, str):
+        return None
+    cleaned = path.strip()
+    if not cleaned:
+        return None
+    full = memory._note_path(cleaned)
+    if full is None:
+        return None
+    folder = (config.VAULT_DIR / FICHES_DIR).resolve()
+    if full.parent != folder:
+        return None
+    if full.name in NOT_ARTICLES or full.name.startswith("."):
+        return None
+    return full.relative_to(config.VAULT_DIR.resolve()).as_posix()
+
+
+def _fiche_title(text: str, fallback: str) -> str:
+    front, _ = memory.split_frontmatter(text)
+    return memory.front_value(front, "title") or fallback
+
+
+def _corrected(current: str, body: str) -> str:
+    """Texte de la fiche apres correction : frontmatter conserve, sauf updated et title."""
+    first = body.split("\n", 1)[0]
+    heading = first[2:].strip() if first.startswith("# ") else ""
+    match = FRONTMATTER.match(current)
+    if match is None:
+        return body + "\n"
+    lines = match.group(1).split("\n")
+    stamp = f"updated: {_today()}"
+    at = next((i for i, line in enumerate(lines) if line.startswith("updated:")), None)
+    if at is None:
+        lines.append(stamp)
+    else:
+        lines[at] = stamp
+    if heading:
+        title = f"title: {worker._yaml_str(heading)}"
+        at = next((i for i, line in enumerate(lines) if line.startswith("title:")), None)
+        if at is None:
+            lines.insert(0, title)
+        else:
+            lines[at] = title
+    return "---\n" + "\n".join(lines) + "\n---\n\n" + body + "\n"
+
+
+def correct(path: str, body: str, version: str) -> dict:
+    """Remplace le texte d une fiche (sous le frontmatter) si elle n a pas change."""
+    rel = fiche_path(path)
+    if rel is None:
+        raise WikiMissing("Fiche introuvable.")
+    if not isinstance(body, str):
+        raise WikiRefused("Texte invalide.")
+    text = body.replace("\r\n", "\n").replace("\r", "\n").strip()
+    if not text:
+        raise WikiRefused("Le texte est vide.")
+    if len(text) > MAX_FICHE_CHARS:
+        raise WikiRefused("Texte trop long.")
+    if text.split("\n", 1)[0].rstrip() == "---":
+        raise WikiRefused("Le texte ne doit pas commencer par une ligne « --- ».")
+    if not _LOCK.acquire(blocking=False):
+        raise WikiBusy(BUSY_MSG)
+    try:
+        full = config.VAULT_DIR / rel
+        try:
+            current = full.read_text(encoding="utf-8", errors="replace")
+        except FileNotFoundError:
+            raise WikiMissing("Fiche introuvable.") from None
+        if memory.version_of(current) != version:
+            raise WikiChanged("La fiche a changé depuis son ouverture : la rouvrir.")
+        new = _corrected(current, text)
+        if new != current:
+            worker._write_atomic(rel, new)
+            write_index()
+    finally:
+        _LOCK.release()
+    return {
+        "path": rel,
+        "title": _fiche_title(new, rel.rsplit("/", 1)[-1].removesuffix(".md")),
+        "version": memory.version_of(new),
+    }
+
+
+def remove(path: str) -> dict:
+    """Retire une fiche du wiki et reecrit l index."""
+    rel = fiche_path(path)
+    if rel is None:
+        raise WikiMissing("Fiche introuvable.")
+    if not _LOCK.acquire(blocking=False):
+        raise WikiBusy(BUSY_MSG)
+    try:
+        full = config.VAULT_DIR / rel
+        fallback = rel.rsplit("/", 1)[-1].removesuffix(".md")
+        try:
+            title = _fiche_title(full.read_text(encoding="utf-8", errors="replace"), fallback)
+            full.unlink()
+        except FileNotFoundError:
+            raise WikiMissing("Fiche introuvable.") from None
+        write_index()
+    finally:
+        _LOCK.release()
+    return {"path": rel, "title": title}
+
+
 # ------------------------------------------------------- lecture de la reponse
 
 def parse_blocks(answer: str) -> tuple[list[tuple[str, str]], list[tuple[str, str, str]], str]:

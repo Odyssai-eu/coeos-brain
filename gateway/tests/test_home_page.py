@@ -98,6 +98,38 @@ class HomePageStaticTest(unittest.TestCase):
     def test_pas_de_formulaire(self):
         self.assertNotIn("<form", self.html)
 
+    def test_barre_d_actions_entre_message_et_corps(self):
+        self.assertEqual(self.html.count('id="reader-acts"'), 1)
+        self.assertIn('class="racts" hidden', self.html)
+        msg = self.html.index('id="reader-msg"')
+        acts = self.html.index('id="reader-acts"')
+        body = self.html.index('id="reader-body"')
+        self.assertLess(msg, acts)
+        self.assertLess(acts, body)
+
+    def test_libelles_de_la_barre_de_la_fiche(self):
+        for libelle in ("'Modifier'", "'Retirer'", "'Enregistrer'", "'Annuler'",
+                        "'Retirer cette fiche du wiki ?'"):
+            self.assertIn(libelle, self.html, libelle)
+
+    def test_fiche_reconnue_par_son_chemin(self):
+        self.assertIn(r"/^knowledge\/concepts\/[^/]+\.md$/", self.html)
+
+    def test_zone_de_modification(self):
+        self.assertIn("'reader-edit'", self.html)
+        self.assertIn("'Texte de la fiche'", self.html)
+
+    def test_appels_put_et_delete_sur_note(self):
+        self.assertIn("call('PUT', '/note', {path: note.path, text: area.value, version: note.version})",
+                      self.html)
+        self.assertIn("call('DELETE', '/note?path=' + encodeURIComponent(note.path))", self.html)
+
+    def test_messages_de_la_fiche(self):
+        for msg in ("Fiche enregistrée.", "Fiche retirée du wiki.",
+                    "Enregistrer ou annuler la modification avant de fermer.",
+                    "'msg dim'", "'msg ko'"):
+            self.assertIn(msg, self.html, msg)
+
 
 if __name__ == "__main__":
     unittest.main()

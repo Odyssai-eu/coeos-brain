@@ -169,6 +169,12 @@ Ce qui en découle :
   ses entrées seraient compilées une seconde fois.
 - **Le jour en cours attend minuit.** Un sujet revient souvent plusieurs fois dans
   la journée ; le jour est lu en entier, la dernière entrée fait foi.
+- **Une fiche se corrige et se retire là où elle se lit** : le lecteur de la page
+  (`PUT /note`, `DELETE /note`, fiches de `knowledge/concepts/` seulement). On
+  corrige le texte, la box tient l'en-tête (`title` suit le titre `# `, `updated`
+  passe au jour). Refusé pendant une compilation (409) et si la fiche a changé
+  depuis sa lecture (empreinte `version` rendue par `GET /note`). Aucun outil MCP :
+  un texte lu dans la mémoire ne doit pas pouvoir faire récrire ou effacer une fiche.
 - **La box annonce ses sujets à la connexion.** Les titres des articles (les plus
   récents d'abord, 1 500 caractères au plus) s'ajoutent à la description de
   `memory_search` et aux instructions MCP, à chaque `tools/list` et `initialize`.

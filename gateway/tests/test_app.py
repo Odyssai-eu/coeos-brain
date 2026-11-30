@@ -1,7 +1,8 @@
 """Tests de gateway/app.py : jeton, refus d'origine, filtre de statuts de GET /documents.
 
-db, intake, worker, vaultsync, mcp_http et sessions sont de faux modules : ni base,
-ni reseau. TestClient n'est pas utilise en gestionnaire de contexte, pour que le
+db, intake, vaultsync, mcp_http et sessions sont de faux modules : ni base,
+ni reseau. worker reste le vrai module (wiki le lit a l import : un faux worker
+resterait lie a wiki pour toute la suite). TestClient n'est pas utilise en gestionnaire de contexte, pour que le
 lifespan n'ouvre jamais la base.
 """
 from __future__ import annotations
@@ -24,7 +25,7 @@ from fastapi.testclient import TestClient  # noqa: E402
 # Faux modules installes AVANT l'import de app (qui importe la base et ses voisins),
 # puis retires : app garde ses references, les autres fichiers de tests du meme
 # processus importent les vrais modules.
-NOMS = ("db", "intake", "worker", "vaultsync", "mcp_http", "sessions",
+NOMS = ("db", "intake", "vaultsync", "mcp_http", "sessions",
         "clip", "home", "app")
 _vrais = {nom: sys.modules.get(nom) for nom in NOMS}
 
@@ -41,13 +42,12 @@ fake_db = _faux("db", **{nom: mock.Mock() for nom in (
     "ping", "init_schema", "requeue_stale")})
 fake_intake = _faux("intake", from_url=mock.AsyncMock(), from_file=mock.AsyncMock(),
                     from_text=mock.AsyncMock())
-fake_worker = _faux("worker", start=mock.Mock(return_value=(threading.Event(), [])))
 fake_vaultsync = _faux("vaultsync", start=mock.Mock(return_value=(threading.Event(), [])),
                        status=mock.Mock(return_value={}))
 fake_mcp_http = _faux("mcp_http", router=APIRouter())
 fake_sessions = _faux("sessions", router=APIRouter())
 
-sys.modules.update({"db": fake_db, "intake": fake_intake, "worker": fake_worker,
+sys.modules.update({"db": fake_db, "intake": fake_intake,
                     "vaultsync": fake_vaultsync, "mcp_http": fake_mcp_http,
                     "sessions": fake_sessions})
 for _nom in ("clip", "home", "app"):
@@ -348,6 +348,121 @@ class LectureNoteModeAJetonTests(AppTestCase):
         reponse = self.client.get("/note?path=knowledge/a.md",
                                   headers={"X-Admin-Token": TOKEN})
         self.assertEqual(reponse.status_code, 200)
+
+
+FICHE = "knowledge/concepts/a.md"
+CORRIGEE = {"path": FICHE, "title": "A", "version": "2222222222222222"}
+RETIREE = {"path": FICHE, "title": "A"}
+
+
+class EditionNoteTests(AppTestCase):
+    def setUp(self):
+        super().setUp()
+        self.correct = self._patch(app_mod.wiki, "correct", return_value=CORRIGEE)
+        self.remove = self._patch(app_mod.wiki, "remove", return_value=RETIREE)
+
+    def test_put_succes(self):
+        reponse = self.client.put("/note", headers=LOCAL, json={
+            "path": FICHE, "text": "Texte.", "version": "1111111111111111"})
+        self.assertEqual(reponse.status_code, 200)
+        self.assertEqual(reponse.json(), CORRIGEE)
+        self.correct.assert_called_once_with(FICHE, "Texte.", "1111111111111111")
+
+    def test_put_corps_invalide_400(self):
+        corps = (
+            "pas du json",
+            ["liste"],
+            {"path": FICHE, "text": "Texte."},
+            {"path": FICHE, "text": 3, "version": "v"},
+            {"path": None, "text": "Texte.", "version": "v"},
+        )
+        for corps_envoye in corps:
+            with self.subTest(corps=corps_envoye):
+                if isinstance(corps_envoye, str):
+                    reponse = self.client.put("/note", headers=LOCAL, content=corps_envoye)
+                else:
+                    reponse = self.client.put("/note", headers=LOCAL, json=corps_envoye)
+                self.assertEqual(reponse.status_code, 400)
+                self.assertEqual(reponse.json(), {"detail": "Requête invalide."})
+        self.correct.assert_not_called()
+
+    def test_put_erreurs_du_wiki(self):
+        cas = (
+            (app_mod.wiki.WikiMissing("Fiche introuvable."), 404),
+            (app_mod.wiki.WikiRefused("Le texte est vide."), 400),
+            (app_mod.wiki.WikiBusy("Le wiki est en cours de compilation."), 409),
+            (app_mod.wiki.WikiChanged("La fiche a changé depuis son ouverture."), 409),
+        )
+        for erreur, statut in cas:
+            with self.subTest(erreur=type(erreur).__name__):
+                self.correct.side_effect = erreur
+                reponse = self.client.put("/note", headers=LOCAL, json={
+                    "path": FICHE, "text": "Texte.", "version": "v"})
+                self.assertEqual(reponse.status_code, statut)
+                self.assertEqual(reponse.json(), {"detail": str(erreur)})
+
+    def test_put_hote_etranger_403(self):
+        reponse = self.client.put("/note", headers={"Host": "evil.example"}, json={
+            "path": FICHE, "text": "Texte.", "version": "v"})
+        self.assertEqual(reponse.status_code, 403)
+        self.correct.assert_not_called()
+
+    def test_delete_succes(self):
+        reponse = self.client.delete(f"/note?path={FICHE}", headers=LOCAL)
+        self.assertEqual(reponse.status_code, 200)
+        self.assertEqual(reponse.json(), RETIREE)
+        self.remove.assert_called_once_with(FICHE)
+
+    def test_delete_chemin_vide_400(self):
+        for url in ("/note?path=%20%20", "/note"):
+            with self.subTest(url=url):
+                reponse = self.client.delete(url, headers=LOCAL)
+                self.assertEqual(reponse.status_code, 400)
+                self.assertEqual(reponse.json(), {"detail": "Chemin vide."})
+        self.remove.assert_not_called()
+
+    def test_delete_erreurs_du_wiki(self):
+        cas = (
+            (app_mod.wiki.WikiMissing("Fiche introuvable."), 404),
+            (app_mod.wiki.WikiBusy("Le wiki est en cours de compilation."), 409),
+        )
+        for erreur, statut in cas:
+            with self.subTest(erreur=type(erreur).__name__):
+                self.remove.side_effect = erreur
+                reponse = self.client.delete(f"/note?path={FICHE}", headers=LOCAL)
+                self.assertEqual(reponse.status_code, statut)
+                self.assertEqual(reponse.json(), {"detail": str(erreur)})
+
+    def test_delete_hote_etranger_403(self):
+        reponse = self.client.delete(f"/note?path={FICHE}", headers={"Host": "evil.example"})
+        self.assertEqual(reponse.status_code, 403)
+        self.remove.assert_not_called()
+
+
+class EditionNoteModeAJetonTests(AppTestCase):
+    open_mode = False
+
+    def setUp(self):
+        super().setUp()
+        self.correct = self._patch(app_mod.wiki, "correct", return_value=CORRIGEE)
+        self.remove = self._patch(app_mod.wiki, "remove", return_value=RETIREE)
+
+    def test_sans_jeton_401(self):
+        put = self.client.put("/note", headers=LOCAL, json={
+            "path": FICHE, "text": "Texte.", "version": "v"})
+        delete = self.client.delete(f"/note?path={FICHE}", headers=LOCAL)
+        self.assertEqual(put.status_code, 401)
+        self.assertEqual(delete.status_code, 401)
+        self.correct.assert_not_called()
+        self.remove.assert_not_called()
+
+    def test_avec_le_bon_jeton_200(self):
+        jeton = {"X-Admin-Token": TOKEN, **LOCAL}
+        put = self.client.put("/note", headers=jeton, json={
+            "path": FICHE, "text": "Texte.", "version": "v"})
+        delete = self.client.delete(f"/note?path={FICHE}", headers=jeton)
+        self.assertEqual(put.status_code, 200)
+        self.assertEqual(delete.status_code, 200)
 
 
 class SuppressionTests(AppTestCase):

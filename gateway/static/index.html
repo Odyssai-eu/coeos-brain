@@ -108,6 +108,9 @@ a.ttl.notelink:hover { color:var(--accent); }
 #reader-meta { margin:0; padding:10px 16px 0; font-size:12px; overflow-wrap:anywhere; flex:none; }
 #reader-msg { margin:8px 16px 0; font-size:12px; flex:none; }
 #reader-body { flex:1 1 auto; min-height:0; overflow-y:auto; padding:14px 16px 20px; }
+.racts { display:flex; gap:8px; align-items:center; flex-wrap:wrap; padding:10px 16px 0; flex:none; }
+#reader-edit { display:block; min-height:50vh; font-family:ui-monospace,Menlo,Consolas,monospace;
+               font-size:12.5px; line-height:1.5; }
 .md { line-height:1.6; overflow-wrap:anywhere; }
 .md p, .md ul, .md ol, .md blockquote, .md pre { margin:0 0 12px; }
 .md ul, .md ol { padding-left:22px; }
@@ -198,6 +201,7 @@ a.ttl.notelink:hover { color:var(--accent); }
   </header>
   <p id="reader-meta" class="dim"></p>
   <p id="reader-msg" class="dim" role="status" hidden></p>
+  <div id="reader-acts" class="racts" hidden></div>
   <article id="reader-body" class="md"></article>
 </dialog>
 <script nonce="__NONCE__">
@@ -209,6 +213,8 @@ const PAGE = 50;
 const ACCEPT = '__ACCEPT__'.split(',').filter(Boolean);
 const MAX_MB = __MAX_MB__;
 const OFFLINE = 'La box ne répond pas. Nouvel essai automatique.';
+const FICHE = /^knowledge\/concepts\/[^/]+\.md$/;
+const UNSAVED = 'Enregistrer ou annuler la modification avant de fermer.';
 const FILTERS = [
   {key: '', label: 'Tous', statuses: ['queued', 'processing', 'done', 'failed', 'deleting']},
   {key: 'queued,processing,deleting', label: 'En cours', statuses: ['queued', 'processing', 'deleting']},
@@ -239,6 +245,11 @@ const S = {
   searchSeq: 0,
   searchBusy: false,
   noteSeq: 0,
+  note: null,
+  noteMode: 'read',
+  noteConfirm: false,
+  noteBusy: false,
+  noteEdit0: '',
 };
 
 const el = {
@@ -251,7 +262,7 @@ const el = {
   q: $('#q'), find: $('#find'), searchmsg: $('#searchmsg'), results: $('#results'),
   searchclear: $('#searchclear'), reader: $('#reader'), readerTitle: $('#reader-title'),
   readerMeta: $('#reader-meta'), readerMsg: $('#reader-msg'), readerBody: $('#reader-body'),
-  readerClose: $('#reader-close'),
+  readerClose: $('#reader-close'), readerActs: $('#reader-acts'),
 };
 
 // Assistant de construction : aucun HTML brut, seulement des noeuds et du texte.
@@ -945,6 +956,14 @@ function syncReader() {
   if (m) {
     try { path = decodeURIComponent(m[1]); } catch (e) { path = ''; }
   }
+  if (dirty()) {
+    // Une fiche modifiée ne quitte pas le lecteur : l'adresse revient sur elle.
+    if (path !== S.note.path) {
+      history.replaceState(null, '', '#note=' + encodeURIComponent(S.note.path));
+      readerMsg(UNSAVED, 'msg ko');
+    }
+    return;
+  }
   if (!path) {
     closeReader();
     return;
@@ -957,12 +976,21 @@ function syncReader() {
 // tout de suite, sans attendre l'événement close du dialogue. Peut être appelée plusieurs fois.
 function closeReader() {
   S.noteSeq++;
+  resetNote();
   if (location.hash) history.replaceState(null, '', location.pathname + location.search);
   if (el.reader.open) el.reader.close();
 }
 
+// Fermeture demandée par l'utilisateur : refusée tant que la fiche a une modification non enregistrée.
+function leaveReader(e) {
+  if (!dirty()) { closeReader(); return; }
+  if (e) e.preventDefault();
+  readerMsg(UNSAVED, 'msg ko');
+}
+
 async function loadNote(path) {
   const seq = ++S.noteSeq;
+  resetNote();
   el.readerTitle.textContent = path;
   el.readerMeta.replaceChildren();
   el.readerBody.replaceChildren();
@@ -981,12 +1009,174 @@ async function loadNote(path) {
 
 function showNote(data) {
   const parts = splitFront(String(data.text || ''));
+  S.note = {
+    path: String(data.path || ''),
+    version: String(data.version || ''),
+    data: data,
+    body: parts.body.replace(/^(?:[ \t]*\r?\n)+/, ''),
+  };
+  S.noteMode = 'read';
+  S.noteConfirm = false;
+  S.noteEdit0 = '';
   el.readerTitle.textContent = data.title || data.path || '';
   el.readerMeta.replaceChildren(...noteMeta(data, parts.front));
-  el.readerBody.replaceChildren(renderMarkdown(parts.body));
+  el.readerBody.replaceChildren(renderMarkdown(S.note.body));
   readerMsg(data.truncated ? 'Note très longue : seul le début est affiché. La lire en entier dans Obsidian.' : '', 'msg dim');
   el.readerBody.scrollTop = 0;
   el.reader.scrollTop = 0;
+  renderActs();
+}
+
+// ---- Modifier ou retirer une fiche (knowledge/concepts/) ----
+// Seule la fiche entière et non tronquée, avec sa version, a une barre d'actions.
+function canEdit(note) {
+  return !!note && FICHE.test(note.path) && !note.data.truncated && note.version !== '';
+}
+
+function resetNote() {
+  S.note = null;
+  S.noteMode = 'read';
+  S.noteConfirm = false;
+  S.noteBusy = false;
+  S.noteEdit0 = '';
+  renderActs();
+}
+
+function editArea() {
+  return document.getElementById('reader-edit');
+}
+
+// Texte de la zone de modification différent de celui d'ouverture : fermer est refusé.
+function dirty() {
+  const area = S.noteMode === 'edit' ? editArea() : null;
+  return !!area && area.value !== S.noteEdit0;
+}
+
+function focusAct(role) {
+  const b = el.readerActs.querySelector('[data-role="' + role + '"]');
+  if (b) b.focus();
+}
+
+function renderActs() {
+  const note = S.note;
+  const show = canEdit(note);
+  el.readerActs.hidden = !show;
+  if (!show) { el.readerActs.replaceChildren(); return; }
+  const busy = S.noteBusy;
+  let nodes;
+  if (S.noteMode === 'edit') {
+    nodes = [
+      h('button', {type: 'button', class: 'act', 'data-role': 'enregistrer', disabled: busy,
+                   text: 'Enregistrer', on: {click: saveNote}}),
+      h('button', {type: 'button', class: 'ghost', 'data-role': 'annuler-modif', disabled: busy,
+                   text: 'Annuler', on: {click: cancelEdit}}),
+    ];
+  } else if (S.noteConfirm) {
+    nodes = [
+      h('span', {class: 'dim', text: 'Retirer cette fiche du wiki ?'}),
+      h('button', {type: 'button', class: 'ghost danger', 'data-role': 'confirmer-retrait', disabled: busy,
+                   text: 'Retirer', on: {click: removeNote}}),
+      h('button', {type: 'button', class: 'ghost', 'data-role': 'annuler-retrait', disabled: busy,
+                   text: 'Annuler', on: {click: cancelRemove}}),
+    ];
+  } else {
+    nodes = [
+      h('button', {type: 'button', class: 'ghost', 'data-role': 'modifier', disabled: busy,
+                   text: 'Modifier', on: {click: startEdit}}),
+      h('button', {type: 'button', class: 'ghost', 'data-role': 'retirer-fiche', disabled: busy,
+                   text: 'Retirer', on: {click: askRemove}}),
+    ];
+  }
+  el.readerActs.replaceChildren(...nodes);
+}
+
+// Échec sur la fiche : le lecteur reste ouvert et le texte est gardé, sauf jeton refusé (comme loadNote).
+function noteFailed(res) {
+  if (res.net) readerMsg('La box ne répond pas.', 'msg ko');
+  else if (res.status === 401) {
+    onAuthFail();
+    closeReader();
+  } else readerMsg(errMsg(res), 'msg ko');
+}
+
+function startEdit() {
+  const note = S.note;
+  if (!canEdit(note) || S.noteBusy || S.noteMode === 'edit') return;
+  S.noteMode = 'edit';
+  S.noteConfirm = false;
+  const area = h('textarea', {id: 'reader-edit', 'aria-label': 'Texte de la fiche'});
+  area.value = note.body;
+  S.noteEdit0 = area.value;
+  el.readerBody.replaceChildren(area);
+  readerMsg('', 'dim');
+  renderActs();
+  area.focus();
+}
+
+// Annuler la modification : retour à la lecture, sans requête.
+function cancelEdit() {
+  const note = S.note;
+  if (!note || S.noteBusy) return;
+  S.noteMode = 'read';
+  S.noteEdit0 = '';
+  el.readerBody.replaceChildren(renderMarkdown(note.body));
+  readerMsg('', 'dim');
+  renderActs();
+  focusAct('modifier');
+}
+
+async function saveNote() {
+  const note = S.note;
+  const area = editArea();
+  if (!note || !area || S.noteBusy || S.noteMode !== 'edit') return;
+  S.noteBusy = true;
+  renderActs();
+  const res = await call('PUT', '/note', {path: note.path, text: area.value, version: note.version});
+  S.noteBusy = false;
+  if (S.note !== note) return; // lecteur fermé ou changé pendant l'envoi
+  if (res.status === 200) {
+    const before = S.noteSeq;
+    await loadNote(note.path);
+    if (S.noteSeq === before + 1 && S.note && S.note.path === note.path) {
+      readerMsg('Fiche enregistrée.', 'msg dim');
+    }
+    return;
+  }
+  noteFailed(res);
+  renderActs();
+}
+
+function askRemove() {
+  if (!canEdit(S.note) || S.noteBusy || S.noteMode !== 'read') return;
+  S.noteConfirm = true;
+  renderActs();
+  focusAct('annuler-retrait');
+}
+
+function cancelRemove() {
+  S.noteConfirm = false;
+  renderActs();
+  focusAct('retirer-fiche');
+}
+
+async function removeNote() {
+  const note = S.note;
+  if (!note || S.noteBusy || S.noteMode !== 'read') return;
+  S.noteBusy = true;
+  renderActs();
+  const res = await call('DELETE', '/note?path=' + encodeURIComponent(note.path));
+  S.noteBusy = false;
+  if (S.note !== note) return;
+  if (res.status === 200) {
+    resetNote();
+    el.readerMeta.replaceChildren();
+    el.readerBody.replaceChildren();
+    readerMsg('Fiche retirée du wiki.', 'msg dim');
+    return;
+  }
+  S.noteConfirm = false;
+  noteFailed(res);
+  renderActs();
 }
 
 function noteMeta(data, front) {
@@ -1185,16 +1375,17 @@ function init() {
   });
   el.find.addEventListener('click', () => runSearch());
   el.searchclear.addEventListener('click', clearSearch);
-  el.readerClose.addEventListener('click', closeReader);
+  el.readerClose.addEventListener('click', () => leaveReader());
   el.reader.addEventListener('click', (e) => {
     if (e.target !== el.reader) return;
     const r = el.reader.getBoundingClientRect();
     const outside = e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom;
-    if (outside) closeReader();
+    if (outside) leaveReader();
   });
   // Echap passe par cancel. L'événement close n'est pas écouté : il arrive en différé et
   // effacerait l'ancre d'une note rouverte entre-temps ; closeReader a déjà tout fait.
-  el.reader.addEventListener('cancel', closeReader);
+  // Une modification non enregistrée annule la fermeture (leaveReader).
+  el.reader.addEventListener('cancel', (e) => leaveReader(e));
   window.addEventListener('hashchange', syncReader);
 
   // Glisser un fichier n'importe où sur la fenêtre : la zone s'allume, le navigateur n'ouvre rien.

@@ -488,7 +488,24 @@ class OpenNoteTests(VaultTestCase):
             "title": "Pipeline RAG",
             "text": self.NOTE,
             "truncated": False,
+            "version": memory.version_of(self.NOTE),
         })
+
+    def test_version_du_texte_entier_meme_tronque(self):
+        self.write("knowledge/concepts/long.md", "d" * 60_500)
+        note = memory.open_note("knowledge/concepts/long.md")
+        self.assertTrue(note["truncated"])
+        self.assertEqual(note["version"], memory.version_of("d" * 60_500))
+        self.assertNotEqual(note["version"], memory.version_of("d" * 60_000))
+
+    def test_version_change_avec_le_texte(self):
+        before = memory.open_note("knowledge/concepts/rag-pipeline.md")["version"]
+        self.write("knowledge/concepts/rag-pipeline.md", self.NOTE + "Une ligne de plus.\n")
+        after = memory.open_note("knowledge/concepts/rag-pipeline.md")["version"]
+        self.assertNotEqual(before, after)
+        self.assertEqual(
+            after, memory.version_of(self.NOTE + "Une ligne de plus.\n"))
+
 
     def test_sans_md(self):
         self.assertEqual(memory.open_note("knowledge/concepts/rag-pipeline")["path"],
@@ -573,6 +590,38 @@ class OpenNoteTests(VaultTestCase):
             memory.open_note("  ")
         with self.assertRaisesRegex(memory.ToolError, "path est vide"):
             memory.open_note("[[]]")
+
+
+
+
+class FrontValueTests(unittest.TestCase):
+    def test_guillemets_doubles_desechappes(self):
+        front = 'title: "Dire \\"non\\" a un C:\\\\chemin"'
+        self.assertEqual(memory.front_value(front, "title"), 'Dire "non" a un C:\\chemin')
+
+    def test_valeur_simple_et_apostrophes(self):
+        self.assertEqual(memory.front_value("title: Bail", "title"), "Bail")
+        self.assertEqual(memory.front_value("title: 'Bail'", "title"), "Bail")
+        self.assertEqual(memory.front_value('title: "Bail"', "title"), "Bail")
+
+    def test_antislash_seul_conserve(self):
+        self.assertEqual(memory.front_value('title: "A \\x B"', "title"), "A \\x B")
+
+    def test_cle_absente(self):
+        self.assertEqual(memory.front_value("title: x", "updated"), "")
+
+
+class VersionOfTests(unittest.TestCase):
+    def test_forme_courte_hexadecimale(self):
+        version = memory.version_of("Un texte.")
+        self.assertEqual(len(version), 16)
+        self.assertRegex(version, r"^[0-9a-f]{16}$")
+
+    def test_stable(self):
+        self.assertEqual(memory.version_of("Un texte."), memory.version_of("Un texte."))
+
+    def test_change_avec_le_texte(self):
+        self.assertNotEqual(memory.version_of("Un texte."), memory.version_of("Un texte ."))
 
 
 if __name__ == "__main__":

@@ -6,6 +6,7 @@ Vault temporaire (config.VAULT_DIR), faux module db dans sys.modules, modele fac
 from __future__ import annotations
 
 import hashlib
+import os
 import sys
 import tempfile
 import types
@@ -18,6 +19,7 @@ if str(GATEWAY_DIR) not in sys.path:
     sys.path.insert(0, str(GATEWAY_DIR))
 
 import config  # noqa: E402
+import memory  # noqa: E402
 import wiki  # noqa: E402
 
 DAY = "2026-11-28"
@@ -789,6 +791,222 @@ class ProcessTests(VaultCase):
         with mock.patch.dict(sys.modules, {"sessions": sessions}):
             self.assertEqual(wiki._ask("sys", "prompt", 123), "NOTHING")
         sessions.ask_llm.assert_called_once_with("prompt", system="sys", max_tokens=123, label="wiki")
+
+
+# ----------------------------------------------------- fiches : correction, retrait
+
+FICHE_REL = "knowledge/concepts/sauvegarde.md"
+FICHE_TODAY = "2026-11-30"
+FRONT = (
+    "---\n"
+    'title: "Sauvegarde nocturne"\n'
+    "aliases: [sauvegarde]\n"
+    "tags: [maintenance]\n"
+    "sources:\n"
+    '  - "daily/2026-11-28.md"\n'
+    "created: 2026-11-28\n"
+    "updated: 2026-11-28\n"
+    "---\n\n"
+)
+FICHE_TEXT = FRONT + "# Sauvegarde nocturne\n\nAncien texte.\n"
+
+
+class FichePathTests(VaultCase):
+    def setUp(self):
+        super().setUp()
+        self.write(FICHE_REL, FICHE_TEXT)
+
+    def test_accepte_une_fiche(self):
+        self.assertEqual(wiki.fiche_path(FICHE_REL), FICHE_REL)
+        self.assertEqual(wiki.fiche_path("  " + FICHE_REL + " "), FICHE_REL)
+
+    def test_refuse_ce_qui_n_est_pas_une_fiche(self):
+        self.write("knowledge/index.md", "x")
+        self.write("knowledge/log.md", "x")
+        self.write("knowledge/concepts/index.md", "x")
+        self.write("knowledge/concepts/log.md", "x")
+        self.write("knowledge/concepts/.cache.md", "x")
+        self.write("knowledge/concepts/brouillon.txt", "x")
+        self.write("knowledge/concepts/sub/x.md", "x")
+        self.write("daily/2026-11-28.md", "x")
+        self.write("sources/doc.md", "x")
+        self.write("notes/x.md", "x")
+        secret = self.vault.parent / "secret.md"
+        secret.write_text("x", encoding="utf-8")
+        os.symlink(secret, self.vault / "knowledge" / "concepts" / "leak.md")
+        for name in ("knowledge/index.md", "knowledge/log.md",
+                     "knowledge/concepts/index.md", "knowledge/concepts/log.md",
+                     "knowledge/concepts/.cache.md", "knowledge/concepts/brouillon.txt",
+                     "knowledge/concepts/sub/x.md", "daily/2026-11-28.md",
+                     "sources/doc.md", "notes/x.md",
+                     "knowledge/concepts/../index.md", "knowledge/concepts/../../secret.md",
+                     "../secret.md", str(secret), "knowledge/concepts/leak.md",
+                     "knowledge/concepts/absente.md", "", "   "):
+            with self.subTest(name=name):
+                self.assertIsNone(wiki.fiche_path(name))
+
+    def test_refuse_ce_qui_n_est_pas_une_chaine(self):
+        for value in (None, 42, ["knowledge/concepts/sauvegarde.md"],
+                      b"knowledge/concepts/sauvegarde.md"):
+            with self.subTest(value=value):
+                self.assertIsNone(wiki.fiche_path(value))
+
+
+class FicheCorrectTests(VaultCase):
+    def setUp(self):
+        super().setUp()
+        self.write(FICHE_REL, FICHE_TEXT)
+        self.write("knowledge/index.md", "ancien index\n")
+        patcher = mock.patch.object(wiki, "_today", return_value=FICHE_TODAY)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+
+    def read(self, rel=FICHE_REL):
+        return (self.vault / rel).read_text(encoding="utf-8")
+
+    def version(self, rel=FICHE_REL):
+        return memory.version_of(self.read(rel))
+
+    def test_remplace_le_texte_sous_le_frontmatter(self):
+        wiki.correct(FICHE_REL, "# Sauvegarde nocturne\n\nNouveau texte.", self.version())
+        self.assertEqual(self.read(), (
+            "---\n"
+            'title: "Sauvegarde nocturne"\n'
+            "aliases: [sauvegarde]\n"
+            "tags: [maintenance]\n"
+            "sources:\n"
+            '  - "daily/2026-11-28.md"\n'
+            "created: 2026-11-28\n"
+            "updated: 2026-11-30\n"
+            "---\n\n"
+            "# Sauvegarde nocturne\n\n"
+            "Nouveau texte.\n"))
+
+    def test_titre_suit_le_nouveau_titre(self):
+        result = wiki.correct(FICHE_REL, "# Nouveau titre\n\nTexte.", self.version())
+        self.assertIn('title: "Nouveau titre"\n', self.read())
+        self.assertNotIn("Sauvegarde nocturne", self.read().split("---", 2)[1])
+        self.assertEqual(result["title"], "Nouveau titre")
+
+    def test_guillemets_et_antislash_echappes(self):
+        wiki.correct(FICHE_REL, '# Le "bon" \\ chemin\n\nTexte.', self.version())
+        self.assertIn(r'title: "Le \"bon\" \\ chemin"' + "\n", self.read())
+
+    def test_titre_inchange_sans_titre_dans_le_corps(self):
+        result = wiki.correct(FICHE_REL, "Texte sans titre, assez long pour passer.",
+                              self.version())
+        self.assertIn('title: "Sauvegarde nocturne"\n', self.read())
+        self.assertEqual(result["title"], "Sauvegarde nocturne")
+
+    def test_updated_ajoute_quand_absent(self):
+        self.write("knowledge/concepts/sans-date.md",
+                   '---\ntitle: "Sans date"\n---\n\n# Sans date\n\nTexte.\n')
+        wiki.correct("knowledge/concepts/sans-date.md", "# Sans date\n\nNouveau.",
+                     self.version("knowledge/concepts/sans-date.md"))
+        self.assertEqual(self.read("knowledge/concepts/sans-date.md"),
+                         '---\ntitle: "Sans date"\nupdated: 2026-11-30\n---\n\n'
+                         "# Sans date\n\nNouveau.\n")
+
+    def test_sans_frontmatter(self):
+        self.write("knowledge/concepts/brut.md", "Texte brut.\n")
+        result = wiki.correct("knowledge/concepts/brut.md", "Texte corrige.",
+                              self.version("knowledge/concepts/brut.md"))
+        self.assertEqual(self.read("knowledge/concepts/brut.md"), "Texte corrige.\n")
+        self.assertEqual(result["title"], "brut")
+
+    def test_crlf_normalise(self):
+        wiki.correct(FICHE_REL, "# Titre\r\n\r\nLigne 1\r\nLigne 2\r", self.version())
+        raw = (self.vault / FICHE_REL).read_bytes()
+        self.assertNotIn(b"\r", raw)
+        self.assertTrue(raw.endswith(b"# Titre\n\nLigne 1\nLigne 2\n"))
+
+    def test_refus(self):
+        cases = (
+            (None, "Texte invalide."),
+            (42, "Texte invalide."),
+            ("   \n ", "Le texte est vide."),
+            ("x" * (wiki.MAX_FICHE_CHARS + 1), "Texte trop long."),
+            ("--- \nTexte", "Le texte ne doit pas commencer par une ligne « --- »."),
+        )
+        for body, message in cases:
+            with self.subTest(message=message):
+                with self.assertRaises(wiki.WikiRefused) as caught:
+                    wiki.correct(FICHE_REL, body, self.version())
+                self.assertEqual(str(caught.exception), message)
+        self.assertEqual(self.read(), FICHE_TEXT)
+
+    def test_fiche_absente(self):
+        with self.assertRaises(wiki.WikiMissing) as caught:
+            wiki.correct("knowledge/concepts/absente.md", "Texte.", "0" * 16)
+        self.assertEqual(str(caught.exception), "Fiche introuvable.")
+
+    def test_occupe(self):
+        self.assertTrue(wiki._LOCK.acquire(blocking=False))
+        self.addCleanup(wiki._LOCK.release)
+        with self.assertRaises(wiki.WikiBusy) as caught:
+            wiki.correct(FICHE_REL, "# Titre\n\nTexte.", self.version())
+        self.assertEqual(str(caught.exception),
+                         "Le wiki est en cours de compilation : réessayer dans un instant.")
+        self.assertEqual(self.read(), FICHE_TEXT)
+
+    def test_version_perimee(self):
+        with self.assertRaises(wiki.WikiChanged) as caught:
+            wiki.correct(FICHE_REL, "# Sauvegarde nocturne\n\nTexte.", "0" * 16)
+        self.assertEqual(str(caught.exception),
+                         "La fiche a changé depuis son ouverture : la rouvrir.")
+        self.assertEqual(self.read(), FICHE_TEXT)
+
+    def test_texte_inchange_ne_reecrit_pas(self):
+        body = "# Sauvegarde nocturne\n\nNouveau texte."
+        first = wiki.correct(FICHE_REL, body, self.version())
+        with mock.patch.object(wiki.worker, "_write_atomic") as write, \
+                mock.patch.object(wiki, "write_index") as index:
+            second = wiki.correct(FICHE_REL, body, first["version"])
+        write.assert_not_called()
+        index.assert_not_called()
+        self.assertEqual(second["version"], first["version"])
+
+    def test_index_reecrit_avec_le_nouveau_titre(self):
+        wiki.correct(FICHE_REL, "# Nouveau titre\n\nTexte.", self.version())
+        index = self.read("knowledge/index.md")
+        self.assertIn("[[knowledge/concepts/sauvegarde|Nouveau titre]]", index)
+        self.assertNotIn("Sauvegarde nocturne", index)
+
+    def test_version_renvoyee_est_celle_du_fichier(self):
+        result = wiki.correct(FICHE_REL, "# Titre\n\nTexte.", self.version())
+        self.assertEqual(result, {"path": FICHE_REL, "title": "Titre",
+                                  "version": memory.version_of(self.read())})
+
+
+class FicheRemoveTests(VaultCase):
+    def setUp(self):
+        super().setUp()
+        self.write(FICHE_REL, FICHE_TEXT)
+        wiki.write_index()
+
+    def test_retire_le_fichier_et_son_index(self):
+        index = (self.vault / "knowledge" / "index.md").read_text(encoding="utf-8")
+        self.assertIn("[[knowledge/concepts/sauvegarde|", index)
+        result = wiki.remove(FICHE_REL)
+        self.assertEqual(result, {"path": FICHE_REL, "title": "Sauvegarde nocturne"})
+        self.assertFalse((self.vault / FICHE_REL).exists())
+        index = (self.vault / "knowledge" / "index.md").read_text(encoding="utf-8")
+        self.assertNotIn("sauvegarde", index)
+
+    def test_occupe(self):
+        self.assertTrue(wiki._LOCK.acquire(blocking=False))
+        self.addCleanup(wiki._LOCK.release)
+        with self.assertRaises(wiki.WikiBusy):
+            wiki.remove(FICHE_REL)
+        self.assertTrue((self.vault / FICHE_REL).exists())
+
+    def test_absente(self):
+        with self.assertRaises(wiki.WikiMissing) as caught:
+            wiki.remove("knowledge/concepts/absente.md")
+        self.assertEqual(str(caught.exception), "Fiche introuvable.")
+        wiki.remove(FICHE_REL)
+        with self.assertRaises(wiki.WikiMissing):
+            wiki.remove(FICHE_REL)
 
 
 if __name__ == "__main__":

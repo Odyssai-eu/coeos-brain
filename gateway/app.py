@@ -23,6 +23,7 @@ import mcp_http
 import memory
 import sessions
 import vaultsync
+import wiki
 import worker
 from hostcheck import host_refusal
 from fastapi import FastAPI, HTTPException, Request
@@ -270,7 +271,11 @@ def search(request: Request, q: str = "", limit: int = SEARCH_LIMIT) -> dict:
 
 @app.get("/note")
 def note(request: Request, path: str = "") -> dict:
-    """Lit une note du vault, frontmatter compris : lecture seule."""
+    """Lit une note du vault, frontmatter compris, avec sa version.
+
+    La lecture ne modifie rien. La correction d une fiche du wiki passe par PUT
+    et son retrait par DELETE, sur ce meme chemin.
+    """
     _local_only(request)
     chemin = path.strip()
     if not chemin:
@@ -279,3 +284,43 @@ def note(request: Request, path: str = "") -> dict:
         return memory.open_note(chemin, memory.MAX_PAGE_CHARS)
     except memory.ToolError:
         raise HTTPException(404, "Note introuvable.") from None
+
+
+def _wiki_http(exc: wiki.WikiError) -> HTTPException:
+    """Statut HTTP d une erreur du wiki : 404 introuvable, 400 refuse, 409 occupe ou change."""
+    if isinstance(exc, wiki.WikiMissing):
+        return HTTPException(404, str(exc))
+    if isinstance(exc, wiki.WikiRefused):
+        return HTTPException(400, str(exc))
+    return HTTPException(409, str(exc))
+
+
+@app.put("/note")
+async def note_correct(request: Request) -> dict:
+    """Corrige le texte d une fiche du wiki (sous son frontmatter)."""
+    _local_only(request)
+    try:
+        champs = await request.json()
+    except ValueError:
+        champs = None
+    if not isinstance(champs, dict) or not all(
+            isinstance(champs.get(cle), str) for cle in ("path", "text", "version")):
+        raise HTTPException(400, "Requête invalide.")
+    try:
+        return await run_in_threadpool(
+            wiki.correct, champs["path"], champs["text"], champs["version"])
+    except wiki.WikiError as exc:
+        raise _wiki_http(exc) from None
+
+
+@app.delete("/note")
+def note_remove(request: Request, path: str = "") -> dict:
+    """Retire une fiche du wiki : le fichier et sa ligne dans l index."""
+    _local_only(request)
+    chemin = path.strip()
+    if not chemin:
+        raise HTTPException(400, "Chemin vide.")
+    try:
+        return wiki.remove(chemin)
+    except wiki.WikiError as exc:
+        raise _wiki_http(exc) from None

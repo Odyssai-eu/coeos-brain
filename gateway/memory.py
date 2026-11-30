@@ -9,6 +9,7 @@ sources/ (documents importes, couverts par LightRAG et jamais parcourus ici).
 """
 from __future__ import annotations
 
+import hashlib
 import json
 import logging
 import re
@@ -56,6 +57,11 @@ class ToolError(Exception):
 
 # ------------------------------------------------------------- mots et notes
 
+def version_of(text: str) -> str:
+    """Empreinte courte d un texte de note : sert a detecter un changement."""
+    return hashlib.sha256(text.encode("utf-8")).hexdigest()[:16]
+
+
 def fold(text):
     """Minuscules sans accents, pour que 'memoire' trouve 'memoire' (accent retire)."""
     decomposed = unicodedata.normalize("NFKD", text.lower())
@@ -77,7 +83,13 @@ def split_frontmatter(raw):
 
 def front_value(front, key):
     match = re.search(r"^%s:\s*(.+)$" % re.escape(key), front, re.MULTILINE)
-    return match.group(1).strip().strip("\"'") if match else ""
+    if not match:
+        return ""
+    value = match.group(1).strip()
+    if len(value) >= 2 and value[0] == value[-1] == '"':
+        # Chaine entre guillemets doubles : la box y echappe l antislash et le guillemet.
+        return re.sub(r'\\(["\\])', r"\1", value[1:-1])
+    return value.strip("\"'")
 
 
 def summary_of(body):
@@ -346,7 +358,10 @@ def search(query, limit=5):
 
 
 def open_note(path, max_chars=MAX_READ_CHARS) -> dict:
-    """Note du vault : {"path", "title", "text", "truncated"}."""
+    """Note du vault : {"path", "title", "text", "truncated", "version"}.
+
+    "version" est l empreinte du texte entier (pas du texte coupe) : elle sert a
+    detecter qu une fiche a change depuis sa lecture."""
     given = str(path or "").strip()
     name = given
     if name.startswith("[[") and name.endswith("]]"):
@@ -382,6 +397,7 @@ def open_note(path, max_chars=MAX_READ_CHARS) -> dict:
         "title": front_value(front, "title") or full.stem,
         "text": raw[:max_chars],
         "truncated": len(raw) > max_chars,
+        "version": version_of(raw),
     }
 
 
