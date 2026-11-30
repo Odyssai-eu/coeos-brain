@@ -351,6 +351,22 @@ class PostClipTests(RouteBase):
         self.from_page.assert_awaited_once_with("https://exemple.test/a", html, None,
                                                 config.DEFAULT_SPACE)
 
+    # Mode video
+
+    def test_video_youtube_adresse_seule_sans_html_ni_titre_d_onglet(self):
+        adresse = "https://www.youtube.com/watch?v=dQw4w9WgXcQ"
+        for extra in ({"html": "<p>page</p>"}, {}):
+            with self.subTest(extra=extra):
+                self.from_url.reset_mock()
+                self.from_page.reset_mock()
+                payload = dict({"url": adresse, "title": "(3) Clip - YouTube"}, **extra)
+                response = self.post(payload=payload)
+                self.assertEqual(response.status_code, 200)
+                self.assertEqual(response.json()["mode"], "video")
+                self.from_url.assert_awaited_once_with(adresse, None,
+                                                       config.DEFAULT_SPACE)
+                self.from_page.assert_not_awaited()
+
     # Mode url
 
     def test_mode_url_si_html_absent_vide_ou_non_chaine(self):

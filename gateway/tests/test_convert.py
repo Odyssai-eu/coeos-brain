@@ -372,6 +372,18 @@ class ConvertUrlTests(unittest.TestCase):
         self.assertEqual(conv.original_name, "page.html")
         self.assertEqual(conv.original_bytes, body)
 
+    def test_video_youtube_prend_la_transcription_sans_telecharger(self):
+        import youtube
+        rendu = convert.Converted(title="Une video", markdown="corps",
+                                  original_name="transcription.json",
+                                  original_bytes=b"{}")
+        with mock.patch("urllib.request.urlopen") as urlopen, \
+                mock.patch.object(youtube, "convert", return_value=rendu) as conv:
+            resultat = convert.convert_url("https://youtu.be/dQw4w9WgXcQ?si=abc")
+        conv.assert_called_once_with("dQw4w9WgXcQ")
+        urlopen.assert_not_called()
+        self.assertIs(resultat, rendu)
+
     def test_html_sans_titre_prend_le_domaine(self):
         fake = FakeResponse(b"<html></html>", "text/html")
         with mock.patch("urllib.request.urlopen", return_value=fake), \

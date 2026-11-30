@@ -234,6 +234,12 @@ def _download(url: str) -> tuple[bytes, str, str]:
 
 def convert_url(url: str) -> Converted:
     check_url(url)
+    import youtube  # importe ici : youtube.py importe ce module
+
+    video = youtube.video_id(url)
+    if video:
+        # Video YouTube : sa transcription fait la note, la page n est pas telechargee.
+        return youtube.convert(video)
     content, ctype, charset = _download(url)
     parts = urlsplit(url)
     segment = unquote(parts.path.rstrip("/").rsplit("/", 1)[-1])

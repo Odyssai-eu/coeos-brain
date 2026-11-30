@@ -90,7 +90,8 @@ TOOLS = [
         "name": "memory_ingest",
         "description": (
             "Ajoute un document à la mémoire : une page web ou un document en ligne (url : PDF, "
-            "DOCX, PPTX, image, HTML) ou un texte (text). Le document est converti en note "
+            "DOCX, PPTX, image, HTML), une vidéo YouTube (url : sa transcription est tirée des "
+            "sous-titres) ou un texte (text). Le document est converti en note "
             "Markdown dans le vault puis indexé. Pour un fichier local, l'envoyer par POST /inbox "
             "de la box (champ file). À n'appeler que sur demande de l'utilisateur."
         ),

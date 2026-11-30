@@ -77,6 +77,9 @@ async function send(payload){
   }
   if (reply.duplicate){
     show('ok', 'Déjà dans la mémoire', [reply.title, 'Cette adresse a déjà été mémorisée : rien n’a été ajouté.']);
+  } else if (reply.mode === 'video'){
+    show('ok', 'Vidéo mémorisée', [payload.title || reply.title,
+      'La box lit ses sous-titres : la transcription sera trouvable dans quelques minutes.']);
   } else if (reply.mode === 'page'){
     show('ok', 'Page mémorisée', [reply.title, 'Elle sera trouvable dans quelques minutes.']);
   } else {

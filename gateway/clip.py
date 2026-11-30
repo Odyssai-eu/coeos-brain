@@ -16,6 +16,7 @@ from urllib.parse import urldefrag, urlsplit
 
 import config
 import intake
+import youtube
 from hostcheck import host_refusal
 from fastapi import APIRouter, HTTPException, Request
 from fastapi.responses import JSONResponse, Response
@@ -125,7 +126,12 @@ async def post_clip(request: Request):
     html = body.get("html")
 
     try:
-        if isinstance(html, str) and html.strip():
+        if youtube.video_id(url):
+            # Video YouTube : la box lit la transcription elle-meme, le HTML de la page
+            # ne sert a rien et le titre de l onglet cede la place a celui de la video.
+            mode = "video"
+            doc = await intake.from_url(url, None, config.DEFAULT_SPACE)
+        elif isinstance(html, str) and html.strip():
             mode = "page"
             doc = await intake.from_page(url, html, title, config.DEFAULT_SPACE)
         else:

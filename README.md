@@ -196,6 +196,21 @@ l'envoie en `X-Admin-Token`. Les écritures (`POST /inbox`, relance, retrait)
 refusent une requête qui ne vient pas du réseau local ou d'une page d'une autre
 origine. La page elle-même se charge sans jeton, comme `/health`.
 
+## Vidéos YouTube
+
+Une adresse YouTube (`watch`, `youtu.be`, `shorts`, `embed`, `live`) déposée par
+n'importe quelle porte (`/inbox`, page des documents, bouton du navigateur,
+`memory_ingest`) devient une note : la transcription de la vidéo, tirée de ses
+sous-titres, avec un lien horodaté par minute. Les sous-titres rédigés dans la
+langue d'origine passent avant les automatiques ; rien n'est traduit. La vidéo
+n'est pas téléchargée et le son n'est pas transcrit : une vidéo sans sous-titres
+échoue avec ce motif. Toutes les formes d'adresse d'une même vidéo donnent un seul
+document. Les sous-titres bruts sont archivés dans `originals/` (`transcription.json`).
+
+La lecture passe par `youtube-transcript-api`, dont la version est nommée dans
+`gateway/Dockerfile` : quand YouTube change et que les vidéos échouent avec
+« Sous-titres illisibles », monter ce numéro et publier une version.
+
 ## Mémoire pour les harness (MCP)
 
 La même gateway sert un serveur MCP sur `http://<BRAIN_HOST>/mcp` (HTTP, sans

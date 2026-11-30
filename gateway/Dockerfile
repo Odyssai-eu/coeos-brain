@@ -6,8 +6,10 @@ RUN apt-get update \
  && apt-get install -y --no-install-recommends poppler-utils pandoc git \
  && rm -rf /var/lib/apt/lists/*
 # httpx : seulement pour les tests HTTP joues dans le conteneur (TestClient).
+# youtube-transcript-api : sous-titres des videos (youtube.py). Version nommee :
+# quand YouTube change, on monte ce numero et la box reconstruit cette couche.
 RUN pip install --no-cache-dir fastapi "uvicorn[standard]" python-multipart \
-    "psycopg[binary,pool]" trafilatura httpx
+    "psycopg[binary,pool]" trafilatura httpx youtube-transcript-api==1.2.5
 
 # Le conteneur tourne sous l uid de l hote (fichiers du vault a son nom) :
 # cet uid n a pas de home dans l image, les outils ecrivent leurs caches dans /tmp.

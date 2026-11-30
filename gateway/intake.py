@@ -16,6 +16,7 @@ import config
 import convert
 import db
 import worker
+import youtube
 from fastapi import HTTPException
 from starlette.concurrency import run_in_threadpool
 # request.form() rend des UploadFile de starlette ; celui de fastapi en est une
@@ -136,6 +137,11 @@ async def from_url(url: str, title: str | None, space: str) -> dict:
         convert.check_url(url)
     except convert.ConversionError as exc:
         raise HTTPException(400, str(exc))
+    video = youtube.video_id(url)
+    if video:
+        # Une video n a qu une adresse en memoire, quelle que soit la forme recue
+        # (youtu.be, shorts, parametres de suivi) : la cle de doublon en depend.
+        url = youtube.watch_url(video)
     sha = hashlib.sha256(("url:" + url).encode("utf-8")).hexdigest()
     try:
         row, created = await run_in_threadpool(
