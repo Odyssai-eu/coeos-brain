@@ -50,6 +50,9 @@ services:
       - EMBEDDING_MODEL=${EMBEDDING_MODEL}
       - EMBEDDING_DIM=${EMBEDDING_DIM}
       - MAX_GLEANING=0
+      # Langue des descriptions d entites et de relations ecrites par LightRAG
+      # (anglais par defaut) : la box est francaise.
+      - SUMMARY_LANGUAGE=French
       - TIKTOKEN_ENCODING_NAME=cl100k_base
       - LIGHTRAG_API_KEY=${LIGHTRAG_API_KEY:-}
     volumes:
