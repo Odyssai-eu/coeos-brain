@@ -90,6 +90,11 @@ class HomePageStaticTest(unittest.TestCase):
         self.assertIn("/search?q=", self.html)
         self.assertIn("/note?path=", self.html)
 
+    def test_lignes_wiki(self):
+        self.assertIn("knowledge/index.md", self.html)
+        self.assertIn("Compilé", self.html)
+        self.assertIn("doc.kind === 'wiki'", self.html)
+
     def test_pas_de_formulaire(self):
         self.assertNotIn("<form", self.html)
 

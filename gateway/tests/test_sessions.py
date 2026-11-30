@@ -474,6 +474,46 @@ class AskLlmTests(unittest.TestCase):
                 sessions.ask_llm("PROMPT")
         self.assertNotIn(cle, str(err.exception))
 
+    def test_systeme_et_max_tokens_dans_le_corps(self):
+        self.urlopen.return_value = reponse_ok("texte")
+        sessions.ask_llm("PROMPT", system="SYSTEME", max_tokens=8000)
+        self.assertEqual(json.loads(self.urlopen.call_args.args[0].data), {
+            "model": "modele-test",
+            "messages": [{"role": "system", "content": "SYSTEME"},
+                         {"role": "user", "content": "PROMPT"}],
+            "max_tokens": 8000,
+            "stream": False,
+        })
+
+    def test_sans_systeme_un_seul_message(self):
+        self.urlopen.return_value = reponse_ok("texte")
+        sessions.ask_llm("PROMPT", max_tokens=123)
+        body = json.loads(self.urlopen.call_args.args[0].data)
+        self.assertEqual(body["messages"], [{"role": "user", "content": "PROMPT"}])
+        self.assertEqual(body["max_tokens"], 123)
+
+    def test_label_prefixe_les_erreurs(self):
+        with mock.patch.object(config, "llm", return_value={
+                "url": "", "model": "", "key": ""}):
+            with self.assertRaises(sessions.SessionError) as err:
+                sessions.ask_llm("PROMPT", label="wiki")
+        self.assertEqual(str(err.exception),
+                         "wiki : aucun modèle de texte réglé (administration, Clés & modèles)")
+        self.urlopen.side_effect = urllib.error.HTTPError(
+            "http://llm.test", 401, "non autorise", None, io.BytesIO(b"refus"))
+        with self.assertRaises(sessions.SessionError) as err:
+            sessions.ask_llm("PROMPT", label="wiki")
+        self.assertEqual(str(err.exception), "wiki : HTTP 401 refus")
+
+    def test_label_prefixe_la_reponse_illisible(self):
+        cm = mock.MagicMock()
+        cm.__enter__.return_value.read.return_value = b"pas du json"
+        cm.__exit__.return_value = False
+        self.urlopen.return_value = cm
+        with self.assertRaises(sessions.SessionError) as err:
+            sessions.ask_llm("PROMPT", label="wiki")
+        self.assertTrue(str(err.exception).startswith("wiki : "))
+
 
 class SummarizeTests(unittest.TestCase):
     def test_entree_rendue(self):

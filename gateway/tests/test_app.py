@@ -350,6 +350,22 @@ class LectureNoteModeAJetonTests(AppTestCase):
         self.assertEqual(reponse.status_code, 200)
 
 
+class SuppressionTests(AppTestCase):
+    def test_ligne_wiki_ne_se_retire_pas(self):
+        self.get.return_value = {"id": "d-1", "kind": "wiki", "status": "done"}
+        reponse = self.client.delete("/inbox/d-1", headers=LOCAL)
+        self.assertEqual(reponse.status_code, 409)
+        self.assertEqual(reponse.json(),
+                         {"detail": "Une compilation du wiki ne se retire pas."})
+        self.mark_deleting.assert_not_called()
+
+    def test_autre_ligne_se_retire(self):
+        self.get.return_value = {"id": "d-1", "kind": "file", "status": "done"}
+        reponse = self.client.delete("/inbox/d-1", headers=LOCAL)
+        self.assertEqual(reponse.status_code, 202)
+        self.mark_deleting.assert_called_once_with("d-1")
+
+
 class CatalogueHoteLocalTests(AppTestCase):
     def test_documents_hote_etranger_403(self):
         reponse = self.client.get("/documents", headers={"Host": "evil.example"})

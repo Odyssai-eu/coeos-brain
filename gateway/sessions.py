@@ -288,24 +288,30 @@ def _detail_of_http_error(exc: urllib.error.HTTPError, secret: str) -> str:
     return f"HTTP {exc.code}" + (f" {body}" if body else "")
 
 
-def ask_llm(prompt: str) -> str:
+def ask_llm(prompt: str, *, system: str | None = None, max_tokens: int = 4000,
+            label: str = "résumé") -> str:
     """Une requete de chat au modele de texte de la box, avec ses essais.
 
+    `system` (optionnel) part en message de systeme. `label` est le prefixe des
+    messages d erreur. Sans arguments nommes, la requete est celle du resume.
     La cle d acces n apparait jamais dans un message d erreur.
     """
     target = config.llm()
     url = target.get("url") or ""
     model = target.get("model") or ""
     if not url or not model:
-        raise SessionError("résumé : aucun modèle de texte réglé (administration, Clés & modèles)")
+        raise SessionError(f"{label} : aucun modèle de texte réglé (administration, Clés & modèles)")
 
     headers = {"Content-Type": "application/json"}
     if target.get("key"):
         headers["Authorization"] = f"Bearer {target['key']}"
+    messages = [{"role": "user", "content": prompt}]
+    if system:
+        messages.insert(0, {"role": "system", "content": system})
     body = {
         "model": model,
-        "messages": [{"role": "user", "content": prompt}],
-        "max_tokens": 4000,
+        "messages": messages,
+        "max_tokens": max_tokens,
         "stream": False,
     }
     payload = json.dumps(body).encode("utf-8")
@@ -323,7 +329,7 @@ def ask_llm(prompt: str) -> str:
             detail = _detail_of_http_error(exc, target.get("key") or "")
             if exc.code in RETRY_STATUS:
                 continue
-            raise SessionError(f"résumé : {detail}") from None
+            raise SessionError(f"{label} : {detail}") from None
         except (urllib.error.URLError, TimeoutError, OSError) as exc:
             detail = type(exc).__name__
             continue
@@ -333,10 +339,10 @@ def ask_llm(prompt: str) -> str:
             if not isinstance(answer, str):
                 raise TypeError("contenu non textuel")
         except (ValueError, KeyError, IndexError, TypeError, AttributeError) as exc:
-            raise SessionError(f"résumé : {type(exc).__name__}") from None
+            raise SessionError(f"{label} : {type(exc).__name__}") from None
         return _THINKING.sub("", answer).strip()
 
-    raise SessionError(f"résumé : {detail}")
+    raise SessionError(f"{label} : {detail}")
 
 
 def summarize(context: str) -> str | None:

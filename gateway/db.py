@@ -30,7 +30,7 @@ _SCHEMA = [
       id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
       space_id int NOT NULL REFERENCES spaces(id),
       sha256 text NOT NULL,
-      kind text NOT NULL CHECK (kind IN ('file','url','text','session')),
+      kind text NOT NULL CHECK (kind IN ('file','url','text','session','wiki')),
       origin text NOT NULL,
       title text NOT NULL,
       status text NOT NULL DEFAULT 'queued'
@@ -75,7 +75,23 @@ _SCHEMA = [
       ) THEN
         ALTER TABLE documents DROP CONSTRAINT IF EXISTS documents_kind_check;
         ALTER TABLE documents ADD CONSTRAINT documents_kind_check
-          CHECK (kind IN ('file','url','text','session'));
+          CHECK (kind IN ('file','url','text','session','wiki'));
+      END IF;
+    END $$""",
+    # Meme chose pour 'wiki' (compilation d un jour du journal dans le wiki). Une base
+    # qui a deja 'session' sans 'wiki' est reprise ici ; une base neuve passe par les
+    # deux blocs sans effet.
+    """DO $$
+    BEGIN
+      IF NOT EXISTS (
+        SELECT 1 FROM pg_constraint
+         WHERE conname = 'documents_kind_check'
+           AND conrelid = 'documents'::regclass
+           AND position('wiki' in pg_get_constraintdef(oid)) > 0
+      ) THEN
+        ALTER TABLE documents DROP CONSTRAINT IF EXISTS documents_kind_check;
+        ALTER TABLE documents ADD CONSTRAINT documents_kind_check
+          CHECK (kind IN ('file','url','text','session','wiki'));
       END IF;
     END $$""",
 ]
@@ -307,6 +323,35 @@ def finish_session(doc_id: str, outcome: str, daily: str | None) -> None:
                       updated_at = now()
                 WHERE id = %s""",
             (Jsonb({"outcome": outcome, "daily": daily}), uid),
+        )
+
+
+def wiki_entries() -> set[str]:
+    """Empreintes des entrees du journal deja confiees a une ligne wiki, quel que
+    soit son statut : une entree n est confiee qu une fois."""
+    with pool().connection() as conn:
+        rows = conn.execute(
+            "SELECT meta->'entries' AS entries FROM documents WHERE kind = 'wiki'").fetchall()
+    empreintes: set[str] = set()
+    for row in rows:
+        entries = row["entries"]
+        if isinstance(entries, list):
+            empreintes.update(e for e in entries if isinstance(e, str))
+    return empreintes
+
+
+def finish_wiki(doc_id: str, result: dict) -> None:
+    """Clot une compilation du wiki : le bilan (crees, completes, refus) rejoint la ligne."""
+    uid = _uid_or_raise(doc_id)
+    with pool().connection() as conn:
+        conn.execute(
+            """UPDATE documents
+                  SET status = 'done',
+                      locked_at = NULL,
+                      meta = meta || %s,
+                      updated_at = now()
+                WHERE id = %s""",
+            (Jsonb(result), uid),
         )
 
 

@@ -140,6 +140,41 @@ deux hooks à `~/.claude/settings.json` (sauvegarde horodatée, rien d'autre n'e
 touché). `--uninstall` retire le tout, `--token` règle le jeton d'une box qui en
 demande un. Le journal des envois est `~/.coeos/capture.log`.
 
+## Wiki
+
+Une règle : **chaque entrée du journal est compilée une fois dans le wiki**. Quand
+la file est vide, le worker regarde (toutes les 5 minutes au plus) les journaux des
+jours terminés ; un jour qui a des entrées pas encore compilées entre dans la file
+des documents avec le type `wiki` et la liste de ces entrées (leurs empreintes,
+dans `meta.entries`). Le traitement de la ligne est la compilation
+(`gateway/wiki.py`) : le modèle de texte (rôle `llm`) reçoit l'index du wiki, les
+articles existants qu'il a désignés et les entrées du jour, et répond par des
+blocs balisés, un article neuf (`knowledge/concepts/<nom>.md`) ou un ajout à une
+section d'un article existant. Le code vérifie chaque bloc (frontmatter, sections,
+chemin), tient `sources` et `updated`, normalise le nom du fichier et réécrit
+`knowledge/index.md`.
+
+Ce qui en découle :
+
+- **Tout ou rien.** Rien n'est écrit dans le vault avant la fin : un échec (modèle
+  injoignable, réponse inutilisable deux fois de suite, plus de 12 minutes) laisse
+  la ligne en `failed`, relançable, et le wiki intact.
+- **Ajout seulement.** Le modèle crée un article ou ajoute à une section ; il ne
+  réécrit ni ne supprime rien. Un article déjà là n'est pas récrit, un ajout déjà
+  présent n'est pas répété.
+- **Pas d'appel d'outil.** Le modèle répond en texte balisé. Mesuré sur la box :
+  un article entier passé en argument JSON d'un outil casse le JSON avec un modèle
+  modeste ; entre deux balises, il passe.
+- **Une ligne `wiki` ne se retire pas** (`DELETE /inbox/<id>` rend 409) : retirée,
+  ses entrées seraient compilées une seconde fois.
+- **Le jour en cours attend minuit.** Un sujet revient souvent plusieurs fois dans
+  la journée ; le jour est lu en entier, la dernière entrée fait foi.
+
+Les articles sont courts par construction (un paragraphe, `## Key Points`,
+`## Sources`) : le journal est la seule source, et un format plus long faisait
+inventer du remplissage au modèle. Ils sont trouvés par `memory_search` et par la
+recherche de la page comme les notes du journal.
+
 ## Porte d'entrée
 
 La gateway accepte une entrée à la fois (fichier, URL ou texte) sur

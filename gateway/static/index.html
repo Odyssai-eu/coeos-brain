@@ -304,6 +304,13 @@ function fullDate(iso) {
   return isNaN(t) ? '' : new Date(t).toLocaleString('fr-FR');
 }
 
+// Une ligne wiki : nombre d'articles créés et complétés (0 tant que la ligne n'est pas finie).
+function wikiCount(doc) {
+  const m = doc.meta || {};
+  const len = (v) => (Array.isArray(v) ? v.length : 0);
+  return [len(m.created), len(m.updated)];
+}
+
 function stateOf(doc) {
   if (doc.status === 'queued') return ['idle', 'En attente'];
   if (doc.status === 'processing') return ['busy', 'En cours'];
@@ -313,6 +320,10 @@ function stateOf(doc) {
     if (doc.meta.outcome === 'nothing') return ['idle', 'Rien à retenir'];
     if (doc.meta.outcome === 'entry') return ['up', 'Résumée'];
   }
+  if (doc.kind === 'wiki') {
+    const [crees, completes] = wikiCount(doc);
+    return crees + completes > 0 ? ['up', 'Compilé'] : ['idle', 'Rien à retenir'];
+  }
   return ['up', 'Prêt'];
 }
 
@@ -321,6 +332,14 @@ function provenance(doc) {
   if (doc.kind === 'url') return hostOf(doc.origin);
   if (doc.kind === 'text') return 'Note';
   if (doc.kind === 'session') return 'Session Claude Code';
+  if (doc.kind === 'wiki') {
+    const [crees, completes] = wikiCount(doc);
+    if (doc.status !== 'done' || crees + completes === 0) return 'Wiki';
+    const parts = [];
+    if (crees > 0) parts.push(crees === 1 ? '1 article créé' : crees + ' articles créés');
+    if (completes > 0) parts.push(completes === 1 ? '1 complété' : completes + ' complétés');
+    return 'Wiki : ' + parts.join(', ');
+  }
   return doc.origin || '';
 }
 
@@ -544,7 +563,7 @@ function docRow(doc) {
       acts.append(h('button', {type: 'button', class: 'ghost', 'data-role': 'relancer', disabled: busy,
                               text: 'Relancer', on: {click: () => doRetry(doc.id)}}));
     }
-    if (doc.status !== 'deleting' && (!isSession || doc.status === 'failed')) {
+    if (doc.status !== 'deleting' && doc.kind !== 'wiki' && (!isSession || doc.status === 'failed')) {
       acts.append(h('button', {type: 'button', class: 'ghost', 'data-role': 'retirer', disabled: busy,
                               text: 'Retirer', on: {click: () => askConfirm(doc.id)}}));
     }
@@ -764,6 +783,10 @@ function updateSendBtn() {
 // Note liée à une ligne de documents : document prêt, ou session avec son journal.
 function notePathOf(doc) {
   if (doc.kind === 'session') return (doc.meta && doc.meta.daily) || '';
+  if (doc.kind === 'wiki') {
+    const [crees, completes] = wikiCount(doc);
+    return doc.status === 'done' && crees + completes > 0 ? 'knowledge/index.md' : '';
+  }
   return doc.status === 'done' ? (doc.source_path || '') : '';
 }
 

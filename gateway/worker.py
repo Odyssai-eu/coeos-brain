@@ -26,6 +26,7 @@ log = logging.getLogger("gateway.worker")
 
 REQUEUE_EVERY_SECONDS = 300
 STALE_MINUTES = 30
+WIKI_EVERY_SECONDS = 300
 
 
 # ---------------------------------------------------------------- fonctions pures
@@ -260,6 +261,10 @@ def process(doc: dict) -> None:
     if doc["kind"] == "session":
         process_session(doc)
         return
+    if doc["kind"] == "wiki":
+        import wiki
+        wiki.process(doc)
+        return
 
     doc_id = str(doc["id"])
     space = doc["space"]
@@ -318,6 +323,7 @@ def run_forever(stop: threading.Event) -> None:
     import db
 
     next_requeue = 0.0
+    next_wiki = 0.0
     while not stop.is_set():
         try:
             if time.monotonic() >= next_requeue:
@@ -333,6 +339,20 @@ def run_forever(stop: threading.Event) -> None:
             continue
         if doc is None:
             if doomed is None:
+                # File vide : le wiki met en file les jours termines, au plus toutes
+                # les WIKI_EVERY_SECONDS. Une ligne ajoutee est prise au tour suivant.
+                now = time.monotonic()
+                if now >= next_wiki:
+                    next_wiki = now + WIKI_EVERY_SECONDS
+                    try:
+                        import wiki
+                        added = wiki.enqueue_due()
+                    except Exception:
+                        log.exception("echec de la mise en file du wiki")
+                    else:
+                        if added > 0:
+                            log.info("wiki : %d compilation(s) mise(s) en file", added)
+                            continue
                 stop.wait(2)
                 continue
             try:

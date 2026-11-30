@@ -230,8 +230,11 @@ def inbox_delete(doc_id: str, request: Request) -> dict:
     arriere-plan et refuse quand il est occupe, le worker repasse jusqu au bout.
     """
     _local_only(request)
-    if db.get(doc_id) is None:
+    existante = db.get(doc_id)
+    if existante is None:
         raise HTTPException(404, "entree inconnue")
+    if existante.get("kind") == "wiki":
+        raise HTTPException(409, "Une compilation du wiki ne se retire pas.")
     row = db.mark_deleting(doc_id)
     if row is None:
         raise HTTPException(
