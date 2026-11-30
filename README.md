@@ -40,7 +40,33 @@ Tout se règle dans l'onglet « Clés & modèles » ; les réglages sont dans
 `runtime/lightrag.env`, que le conteneur LightRAG relit à **chaque démarrage** :
 enregistrer redémarre LightRAG, refusé tant qu'une indexation est en cours. La
 gateway relit le rôle OCR à chaque usage. Changer l'embedding d'un index non
-vide demande une confirmation : il faut alors réindexer tous les documents.
+vide demande une confirmation. Au redémarrage, `lightrag/entrypoint.sh` compare
+le modèle et la dimension à la marque `/data/.embedder` : s'ils ont changé,
+l'index repart de zéro et l'ancien est gardé une fois dans
+`/data/index-precedent`. La réindexation des documents déjà déposés n'existe
+pas encore.
+
+### Extraction et embeddings
+
+Mesuré sur la box le 2026-11-30, hors de son index (le guide utilisateur en 31
+passages, 18 questions ; trois morceaux pour l'extraction, avec l'invite de
+LightRAG) :
+
+| | `qwen/qwen3-30b-a3b-instruct-2507` + `baai/bge-m3` (OpenRouter) | `gemini-3.5-flash-lite` + `gemini-embedding-2` (Google) |
+|---|---|---|
+| Bon passage en 1er / dans les 3 premiers | 10 et 16 sur 18 | 13 et 16 sur 18 |
+| Dimension du vecteur | 1024 | 3072 |
+| Extraction, par morceau | 18 à 30 s | 2 s |
+| Entités / relations sur 3 morceaux | 36 / 32 | 24 / 19 |
+| Lignes mal formées | 0 | 0 |
+
+La box de Thierry tourne sur la colonne Google depuis ce jour, par l'adresse
+compatible OpenAI `https://generativelanguage.googleapis.com/v1beta/openai`
+(celle qui s'arrête à `/v1` répond 404). LightRAG n'envoie pas la dimension à
+un fournisseur « openai » : `EMBEDDING_DIM` doit valoir la dimension native du
+modèle, 3072 pour `gemini-embedding-2`. Le même texte seul ou dans un lot de 8
+y donne le même vecteur (cosinus 1,0000). Un crédit Google épuisé arrête les
+trois rôles d'un coup (HTTP 402).
 
 ### OCR
 
@@ -62,7 +88,9 @@ donne la transcription relue (une page par type, un seul passage) :
 | `deepseek/deepseek-v4.1-flash` | 0,992 en 18 s | 0,902 en 9 s | non mesuré |
 | `z-ai/glm-5.3-flash`, `openai/gpt-5.6-luna` | coupé à 4 000 jetons | 0,93 et 0,90 | non mesuré |
 
-Le chiffre est la ressemblance avec la transcription (1 = identique). Un manuscrit
+Appelé directement chez Google (`gemini-3.5-flash-lite`), le premier donne la
+même qualité plus vite : page imprimée en 4 s, PDF manuscrit de 17 pages en
+1 min 35. Le chiffre est la ressemblance avec la transcription (1 = identique). Un manuscrit
 lu à 0,98 contient encore des mots faux mais plausibles (« ratures » pour
 « larmes ») : rien ne les signale. Coût relevé : moins d'un centime la page.
 Non couvert : un PDF qui mêle pages de texte et pages scannées (`parse_pdf`
@@ -91,9 +119,9 @@ matériel tout le calcul lourd (embeddings + extraction) passe par OpenRouter.
 
 ## Règles qui ne se négocient pas
 
-- **L'embedder est l'identité de l'index.** bge-m3, dim 1024, partout. Changer
-  de modèle d'embedding exige une ré-ingestion complète — jamais un changement
-  à chaud.
+- **L'embedder est l'identité de l'index.** Un index, un modèle, une dimension.
+  En changer remet l'index à zéro et exige une ré-ingestion complète : jamais
+  sur une box qui a déjà des documents sans l'avoir décidé.
 - **Un texte par requête d'embedding** (drift de batch documenté : cosine 0.756
   en lot de 8 sur ce stack). Le shim embedder accepte les listes mais le
   client d'ingestion (`rag_sync.py`) envoie un document à la fois.
