@@ -497,6 +497,14 @@ class ProviderDetailTests(unittest.TestCase):
     def detail(self, obj) -> str:
         return convert._provider_detail(json.dumps(obj).encode("utf-8"))
 
+    def test_erreur_dans_une_liste_comme_chez_google(self):
+        self.assertEqual(self.detail([{"error": {
+            "code": 402, "status": "RESOURCE_EXHAUSTED",
+            "message": "Your prepayment credits are depleted.",
+        }}]), "Your prepayment credits are depleted.")
+        self.assertEqual(self.detail([]), "")
+        self.assertEqual(self.detail(["texte"]), "")
+
     def test_metadata_raw_json(self):
         self.assertEqual(self.detail({"error": {
             "message": "Provider returned error",

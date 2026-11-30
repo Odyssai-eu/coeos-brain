@@ -89,6 +89,9 @@ def _provider_detail(raw: bytes) -> str:
     """Message d erreur du fournisseur, sur une ligne, 200 caracteres au plus."""
     try:
         answer = json.loads(raw.decode("utf-8"))
+        # Google rend ses erreurs dans une liste : [{"error": {...}}].
+        if isinstance(answer, list) and answer:
+            answer = answer[0]
         error = answer.get("error") if isinstance(answer, dict) else None
         if not isinstance(error, dict):
             return ""
