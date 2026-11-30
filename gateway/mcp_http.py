@@ -3,6 +3,7 @@
 Route POST /mcp : une requete JSON-RPC ou un lot. Pas de SSE, pas de session.
 Quatre outils : memory_search, memory_read, memory_capture (memory, synchrone,
 dans un thread) et memory_ingest (intake, asynchrone).
+La description de memory_search et les instructions annoncent les sujets du wiki.
 """
 from __future__ import annotations
 
@@ -21,6 +22,8 @@ PROTOCOLS = ("2025-06-18", "2025-03-26", "2024-11-05")
 SERVER_NAME = "coeos-memory"
 INSTRUCTIONS = ("Mémoire et documents de l'utilisateur : chercher avec memory_search "
                 "avant de répondre sur ses projets ou ses documents.")
+SUBJECTS_INTRO = " Le wiki tient déjà une fiche sur ces sujets : "
+SUBJECTS_OUTRO = ". Chercher dès que la conversation touche l'un d'eux."
 MAX_LIMIT = 10
 
 log = logging.getLogger("gateway.mcp")
@@ -108,6 +111,38 @@ TOOLS = [
     },
 ]
 TOOL_NAMES = tuple(tool["name"] for tool in TOOLS)
+
+
+# ------------------------------------------------------------ sujets du wiki
+
+def _wiki_subjects() -> str:
+    """Sujets du wiki, ou chaine vide : une lecture ratee ne casse jamais la connexion."""
+    try:
+        import wiki   # import tardif : wiki tire worker et la base
+        return wiki.subjects()
+    except Exception:
+        log.exception("sujets du wiki illisibles")
+        return ""
+
+
+def tools_with(subjects: str) -> list[dict]:
+    """TOOLS tel quel sans sujet ; sinon une copie ou memory_search les annonce."""
+    if not subjects:
+        return TOOLS
+    announced = []
+    for tool in TOOLS:
+        if tool["name"] == "memory_search":
+            tool = dict(tool)
+            tool["description"] = tool["description"] + SUBJECTS_INTRO + subjects + SUBJECTS_OUTRO
+        announced.append(tool)
+    return announced
+
+
+def instructions_with(subjects: str) -> str:
+    """Instructions du serveur, suivies des sujets du wiki quand il y en a."""
+    if not subjects:
+        return INSTRUCTIONS
+    return INSTRUCTIONS + SUBJECTS_INTRO + subjects + SUBJECTS_OUTRO
 
 
 class _BadArgs(Exception):
@@ -228,16 +263,18 @@ async def handle(msg: object) -> dict | None:
 
     if method == "initialize":
         requested = params.get("protocolVersion")
+        subjects = await run_in_threadpool(_wiki_subjects)
         result = {
             "protocolVersion": requested if requested in PROTOCOLS else PROTOCOLS[0],
             "capabilities": {"tools": {}},
             "serverInfo": {"name": SERVER_NAME, "version": VERSION},
-            "instructions": INSTRUCTIONS,
+            "instructions": instructions_with(subjects),
         }
     elif method == "ping":
         result = {}
     elif method == "tools/list":
-        result = {"tools": TOOLS}
+        subjects = await run_in_threadpool(_wiki_subjects)
+        result = {"tools": tools_with(subjects)}
     elif method == "tools/call":
         name = params.get("name")
         if name not in TOOL_NAMES:

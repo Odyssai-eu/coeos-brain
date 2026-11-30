@@ -295,6 +295,53 @@ def index_for_model(cat: list[dict]) -> str:
                      for item in cat)
 
 
+SUBJECTS_CHARS = 1500          # longueur maximale de la liste des sujets annoncee aux clients
+SUBJECT_TITLE_CHARS = 80       # coupe d un titre de fiche dans cette liste
+_BLANKS = re.compile(r"[\s\x00-\x1f]+")
+
+
+def _subject_title(title: str) -> str:
+    """Titre de fiche nettoye : une seule ligne, sans point-virgule, coupe."""
+    clean = _BLANKS.sub(" ", title).replace(";", ",").strip()
+    return clean[:SUBJECT_TITLE_CHARS].strip()
+
+
+def subjects(max_chars: int = SUBJECTS_CHARS) -> str:
+    """Les sujets du wiki sur une ligne : titres des fiches, les plus recemment
+    mises a jour d abord, separes par « ; ». Chaine vide sans fiche."""
+    pairs = []
+    for item in catalog():
+        title = _subject_title(item.get("title") or "")
+        if title:
+            pairs.append((title, str(item.get("updated") or "")))
+    # tri stable : d abord par titre, puis par date decroissante (sans date = en dernier)
+    pairs.sort(key=lambda pair: memory.fold(pair[0]))
+    pairs.sort(key=lambda pair: pair[1], reverse=True)
+    titles: list[str] = []
+    seen: set[str] = set()
+    for title, _updated in pairs:
+        key = memory.fold(title)
+        if key not in seen:
+            seen.add(key)
+            titles.append(title)
+    if not titles:
+        return ""
+    kept: list[str] = []
+    for title in titles:
+        if len(" ; ".join(kept + [title])) > max_chars:
+            break
+        kept.append(title)
+    if not kept:
+        return "1 fiche" if len(titles) == 1 else f"{len(titles)} fiches"
+    text = " ; ".join(kept)
+    left = len(titles) - len(kept)
+    if left == 1:
+        text += " ; et 1 autre"
+    elif left > 1:
+        text += f" ; et {left} autres"
+    return text
+
+
 def index_markdown(cat: list[dict]) -> str:
     """Le fichier knowledge/index.md."""
     if not cat:

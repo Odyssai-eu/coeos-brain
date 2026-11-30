@@ -66,6 +66,11 @@ class FakesMixin:
         fake_memory.capture = self.capture
         fake_intake.from_url = self.from_url
         fake_intake.from_text = self.from_text
+        # sujets du wiki neutralises : aucun test ne lit un vrai vault
+        self.wiki_subjects = mock.Mock(return_value="")
+        patcher = mock.patch.object(mcp_http, "_wiki_subjects", self.wiki_subjects)
+        patcher.start()
+        self.addCleanup(patcher.stop)
 
 
 class HostRefusalTests(unittest.TestCase):
@@ -388,6 +393,79 @@ class ToolCallTests(FakesMixin, unittest.IsolatedAsyncioTestCase):
         result = await self.call("memory_ingest", {"url": 5})
         self.assertTrue(result["isError"])
         self.from_url.assert_not_awaited()
+
+
+class ToolsWithTests(unittest.TestCase):
+    def test_sans_sujet_meme_objet(self):
+        self.assertIs(mcp_http.tools_with(""), mcp_http.TOOLS)
+
+    def test_avec_sujets_copie_memory_search_seul(self):
+        original = mcp_http.TOOLS[0]["description"]
+        announced = mcp_http.tools_with("A ; B")
+        self.assertIsNot(announced, mcp_http.TOOLS)
+        self.assertEqual([tool["name"] for tool in announced],
+                         [tool["name"] for tool in mcp_http.TOOLS])
+        self.assertEqual(announced[0]["name"], "memory_search")
+        self.assertEqual(announced[0]["description"],
+                         original + mcp_http.SUBJECTS_INTRO + "A ; B" + mcp_http.SUBJECTS_OUTRO)
+        self.assertIsNot(announced[0], mcp_http.TOOLS[0])
+        for new, old in zip(announced[1:], mcp_http.TOOLS[1:]):
+            self.assertIs(new, old)
+
+    def test_tools_module_inchange(self):
+        original = mcp_http.TOOLS[0]["description"]
+        mcp_http.tools_with("A ; B")
+        self.assertEqual(mcp_http.TOOLS[0]["description"], original)
+        self.assertNotIn("A ; B", mcp_http.TOOLS[0]["description"])
+
+
+class InstructionsWithTests(unittest.TestCase):
+    def test_sans_sujet(self):
+        self.assertEqual(mcp_http.instructions_with(""), mcp_http.INSTRUCTIONS)
+
+    def test_avec_sujets(self):
+        self.assertEqual(mcp_http.instructions_with("A ; B"),
+                         mcp_http.INSTRUCTIONS + mcp_http.SUBJECTS_INTRO + "A ; B"
+                         + mcp_http.SUBJECTS_OUTRO)
+
+
+class WikiSubjectsReadTests(unittest.TestCase):
+    def test_sujets_lus_depuis_wiki(self):
+        fake = types.ModuleType("wiki")
+        fake.subjects = mock.Mock(return_value="A ; B")
+        with mock.patch.dict(sys.modules, {"wiki": fake}):
+            self.assertEqual(mcp_http._wiki_subjects(), "A ; B")
+        fake.subjects.assert_called_once_with()
+
+    def test_exception_donne_chaine_vide(self):
+        fake = types.ModuleType("wiki")
+        fake.subjects = mock.Mock(side_effect=OSError("vault absent"))
+        with mock.patch.dict(sys.modules, {"wiki": fake}):
+            with self.assertLogs("gateway.mcp", level="ERROR"):
+                self.assertEqual(mcp_http._wiki_subjects(), "")
+
+
+class HandleSubjectsTests(FakesMixin, unittest.IsolatedAsyncioTestCase):
+    async def test_tools_list_annonce_les_sujets(self):
+        self.wiki_subjects.return_value = "A ; B"
+        reply = await mcp_http.handle({"id": 12, "method": "tools/list"})
+        tools = reply["result"]["tools"]
+        self.assertEqual(len(tools), 4)
+        self.assertTrue(tools[0]["description"].endswith(
+            mcp_http.SUBJECTS_INTRO + "A ; B" + mcp_http.SUBJECTS_OUTRO))
+
+    async def test_initialize_annonce_les_sujets(self):
+        self.wiki_subjects.return_value = "A ; B"
+        reply = await mcp_http.handle({"id": 13, "method": "initialize"})
+        self.assertEqual(reply["result"]["instructions"],
+                         mcp_http.INSTRUCTIONS + mcp_http.SUBJECTS_INTRO + "A ; B"
+                         + mcp_http.SUBJECTS_OUTRO)
+
+    async def test_sans_sujet_protocole_inchange(self):
+        reply = await mcp_http.handle({"id": 14, "method": "tools/list"})
+        self.assertIs(reply["result"]["tools"], mcp_http.TOOLS)
+        reply = await mcp_http.handle({"id": 15, "method": "initialize"})
+        self.assertEqual(reply["result"]["instructions"], mcp_http.INSTRUCTIONS)
 
 
 class BatchAndErrorTests(FakesMixin, unittest.IsolatedAsyncioTestCase):

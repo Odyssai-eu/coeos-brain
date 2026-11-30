@@ -169,6 +169,10 @@ Ce qui en découle :
   ses entrées seraient compilées une seconde fois.
 - **Le jour en cours attend minuit.** Un sujet revient souvent plusieurs fois dans
   la journée ; le jour est lu en entier, la dernière entrée fait foi.
+- **La box annonce ses sujets à la connexion.** Les titres des articles (les plus
+  récents d'abord, 1 500 caractères au plus) s'ajoutent à la description de
+  `memory_search` et aux instructions MCP, à chaque `tools/list` et `initialize`.
+  Rien à installer côté client ; un client relit cette liste quand il se reconnecte.
 
 Les articles sont courts par construction (un paragraphe, `## Key Points`,
 `## Sources`) : le journal est la seule source, et un format plus long faisait

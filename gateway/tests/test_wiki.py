@@ -469,6 +469,78 @@ class CatalogTests(VaultCase):
         self.assertIn("- [[knowledge/concepts/a|Alpha]] : La sauvegarde", text)
 
 
+# ------------------------------------------------------------ sujets du wiki
+
+def _rows(*pairs):
+    """Catalogue factice : pairs = (titre, mise a jour)."""
+    return [{"path": f"concepts/a{i}.md", "title": title, "summary": "", "updated": updated}
+            for i, (title, updated) in enumerate(pairs)]
+
+
+class SubjectsTests(unittest.TestCase):
+    def subjects(self, pairs, max_chars=wiki.SUBJECTS_CHARS):
+        with mock.patch.object(wiki, "catalog", return_value=_rows(*pairs)):
+            return wiki.subjects(max_chars)
+
+    def test_wiki_vide(self):
+        self.assertEqual(self.subjects([]), "")
+
+    def test_titres_vides_ignores(self):
+        self.assertEqual(self.subjects([("  \n\t ", "2026-11-01"), ("Alpha", "2026-11-01")]),
+                         "Alpha")
+
+    def test_ordre_date_desc_puis_titre(self):
+        self.assertEqual(self.subjects([("Beta", "2026-11-01"), ("Alpha", "2026-11-02"),
+                                        ("gamma", "2026-11-01")]),
+                         "Alpha ; Beta ; gamma")
+
+    def test_sans_date_en_dernier(self):
+        self.assertEqual(self.subjects([("Zeta", None), ("Mid", ""), ("Alpha", "2026-11-01")]),
+                         "Alpha ; Mid ; Zeta")
+
+    def test_nettoyage_espaces_et_point_virgule(self):
+        self.assertEqual(self.subjects([("Sauvegarde\nnocturne\tNAS;\x01 test", "2026-11-01")]),
+                         "Sauvegarde nocturne NAS, test")
+
+    def test_titre_tronque_a_80(self):
+        self.assertEqual(self.subjects([("a" * 100, "")]), "a" * 80)
+
+    def test_troncature_puis_nouvel_strip(self):
+        self.assertEqual(self.subjects([("a" * 79 + " bc", "")]), "a" * 79)
+
+    def test_doublons_replies_selon_fold(self):
+        self.assertEqual(self.subjects([("Mémoire", "2026-11-02"), ("memoire", "2026-11-01"),
+                                        ("MEMOIRE ", "2026-10-01")]),
+                         "Mémoire")
+
+    def test_exactement_la_place(self):
+        self.assertEqual(self.subjects([("Alpha", "2026-11-02"), ("Beta", "2026-11-01")],
+                                       max_chars=12),
+                         "Alpha ; Beta")
+
+    def test_suite_plusieurs_autres(self):
+        pairs = [("Alpha", "2026-11-04"), ("Beta", "2026-11-03"),
+                 ("Gamma", "2026-11-02"), ("Delta", "2026-11-01")]
+        self.assertEqual(self.subjects(pairs, max_chars=12), "Alpha ; Beta ; et 2 autres")
+
+    def test_suite_une_seule_autre(self):
+        pairs = [("Alpha", "2026-11-03"), ("Beta", "2026-11-02"), ("Gamma", "2026-11-01")]
+        self.assertEqual(self.subjects(pairs, max_chars=12), "Alpha ; Beta ; et 1 autre")
+
+    def test_arret_au_premier_qui_ne_rentre_pas(self):
+        pairs = [("Alpha", "2026-11-03"), ("Un titre tres long pour le test", "2026-11-02"),
+                 ("Ok", "2026-11-01")]
+        self.assertEqual(self.subjects(pairs, max_chars=12), "Alpha ; et 2 autres")
+
+    def test_premier_titre_trop_long_compte_les_fiches(self):
+        self.assertEqual(self.subjects([("Alpha", "2026-11-02"), ("Beta", "2026-11-01")],
+                                       max_chars=3),
+                         "2 fiches")
+
+    def test_premier_titre_trop_long_une_fiche(self):
+        self.assertEqual(self.subjects([("Alpha", "")], max_chars=3), "1 fiche")
+
+
 # ----------------------------------------------------------- lecture reponse
 
 class ParseTests(unittest.TestCase):
