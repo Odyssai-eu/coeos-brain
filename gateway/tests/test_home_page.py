@@ -79,6 +79,20 @@ class HomePageStaticTest(unittest.TestCase):
         self.assertNotIn("<link", self.html)
         self.assertNotIn("<img", self.html)
 
+    def test_identifiants_de_la_recherche_et_du_lecteur(self):
+        for ident in ('id="q"', 'id="find"', 'id="results"', 'id="reader"', 'id="reader-body"'):
+            self.assertIn(ident, self.html)
+
+    def test_un_seul_dialogue(self):
+        self.assertEqual(self.html.count("<dialog"), 1)
+
+    def test_routes_de_lecture_presentes(self):
+        self.assertIn("/search?q=", self.html)
+        self.assertIn("/note?path=", self.html)
+
+    def test_pas_de_formulaire(self):
+        self.assertNotIn("<form", self.html)
+
 
 if __name__ == "__main__":
     unittest.main()

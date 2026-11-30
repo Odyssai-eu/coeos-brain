@@ -188,13 +188,19 @@ Avec `ADMIN_OPEN` différent de `true`, ajouter `-H "X-Admin-Token: <token>"`
 
 ## Page des documents
 
-`http://<BRAIN_HOST>/` (port 80) ouvre la page pour déposer des fichiers, coller une
-adresse ou une note, suivre leur traitement, relancer un échec et retirer un
-document. Elle n'ajoute aucune route : elle appelle `/inbox` et `/documents`. En
+`http://<BRAIN_HOST>/` (port 80) ouvre la page pour chercher dans la mémoire, lire
+une note, déposer des fichiers, coller une adresse ou une note, suivre leur
+traitement, relancer un échec et retirer un document. Elle n'ajoute aucune route
+d'écriture : elle appelle `/inbox` et `/documents`, et deux routes de lecture qui
+servent les mêmes fonctions que les outils MCP : `GET /search?q=` (notes du wiki et
+du journal, passages des documents) et `GET /note?path=` (une note du vault). Une
+note s'ouvre par l'ancre `#note=<chemin>` : l'adresse d'une note se partage et le
+bouton Précédent ferme le lecteur. Le Markdown est rendu sans HTML injecté. En
 mode à jeton, elle demande le jeton de la box, le garde dans le navigateur et
 l'envoie en `X-Admin-Token`. Les écritures (`POST /inbox`, relance, retrait)
 refusent une requête qui ne vient pas du réseau local ou d'une page d'une autre
-origine. La page elle-même se charge sans jeton, comme `/health`.
+origine ; les lectures (`/documents`, `/search`, `/note`) suivent la même règle
+d'hôte. La page elle-même se charge sans jeton, comme `/health`.
 
 ## Vidéos YouTube
 

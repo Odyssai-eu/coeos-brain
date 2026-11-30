@@ -28,6 +28,7 @@ ROOTS = ("knowledge", "daily", "sources")
 WIKI_ROOTS = ("knowledge", "daily")
 MAX_SEARCH_LIMIT = 10
 MAX_READ_CHARS = 60_000
+MAX_PAGE_CHARS = 1_000_000   # lecture depuis la page de la box
 MAX_CAPTURE_CHARS = 8_000
 MIN_CAPTURE_CHARS = 40
 DEDUP_DAYS = 7
@@ -252,7 +253,28 @@ def _passage_text(content):
 
 # ------------------------------------------------------------------ outils
 
-def search(query, limit=5):
+def _title_of(rel):
+    """Titre d un passage : frontmatter de la note, sinon nom de fichier sans .md.
+
+    Ne leve jamais : une note illisible rend son nom de fichier.
+    """
+    if not rel:
+        return ""
+    fallback = Path(rel).stem
+    full = _note_path(rel)
+    if full is None:
+        return fallback
+    try:
+        with open(full, encoding="utf-8", errors="replace") as handle:
+            head = handle.read(4096)
+    except OSError:
+        return fallback
+    front, _ = split_frontmatter(head)
+    return front_value(front, "title") or fallback
+
+
+def find(query, limit=5) -> dict:
+    """Resultats structures : {"notes": [...], "passages": [...]}."""
     query = str(query or "").strip()
     if not query:
         raise ToolError("query est vide.")
@@ -270,42 +292,61 @@ def search(query, limit=5):
         notes = [note for _, note in scored[:limit]]
     chunks = rag_chunks(query, limit)
 
+    found_notes = []
+    for note in notes:
+        summary = summary_of(note["body"])
+        extract = matching_line(note, wanted)
+        if not extract or extract[:60] == summary[:60]:
+            extract = ""
+        found_notes.append({
+            "path": note["id"],
+            "title": note["title"],
+            "updated": note["updated"],
+            "summary": summary,
+            "extract": extract,
+        })
+    passages = [{
+        "path": chunk["path"],
+        "title": _title_of(chunk["path"]),
+        "text": _passage_text(chunk["content"]),
+    } for chunk in chunks]
+    return {"notes": found_notes, "passages": passages}
+
+
+def search(query, limit=5):
+    cleaned = str(query or "").strip()
+    result = find(cleaned, limit)
+    notes = result["notes"]
+    chunks = result["passages"]
+
     if not notes and not chunks:
-        return f"Aucun résultat pour « {query} »."
+        return f"Aucun résultat pour « {cleaned} »."
 
     sections = []
     if notes:
         lines = ["## Notes du wiki et du journal", ""]
         for note in notes:
             lines.append(f"### {note['title']}")
-            lines.append(f"note: {note['id']} | mis à jour: {note['updated'] or '?'}")
-            summary = summary_of(note["body"])
-            if summary:
-                lines.append(summary)
-            extract = matching_line(note, wanted)
-            if extract and extract[:60] != summary[:60]:
-                lines.append(f"Extrait : {extract}")
+            lines.append(f"note: {note['path']} | mis à jour: {note['updated'] or '?'}")
+            if note["summary"]:
+                lines.append(note["summary"])
+            if note["extract"]:
+                lines.append(f"Extrait : {note['extract']}")
             lines.append("")
         sections.append("\n".join(lines).rstrip())
     if chunks:
         lines = ["## Passages des documents (LightRAG)", ""]
         for chunk in chunks:
             lines.append(f"### {chunk['path'] or '(source inconnue)'}")
-            lines.append(_passage_text(chunk["content"]))
+            lines.append(chunk["text"])
             lines.append("")
         sections.append("\n".join(lines).rstrip())
     sections.append("Lire une note en entier : memory_read avec son chemin.")
     return "\n\n".join(sections)
 
 
-def _read_text(full):
-    text = full.read_text(encoding="utf-8", errors="replace")
-    if len(text) > MAX_READ_CHARS:
-        text = text[:MAX_READ_CHARS] + "\n\n...(tronqué)"
-    return text
-
-
-def read(path):
+def open_note(path, max_chars=MAX_READ_CHARS) -> dict:
+    """Note du vault : {"path", "title", "text", "truncated"}."""
     given = str(path or "").strip()
     name = given
     if name.startswith("[[") and name.endswith("]]"):
@@ -319,16 +360,37 @@ def read(path):
     candidates = [name]
     if name.split("/", 1)[0] not in ROOTS:
         candidates.append("knowledge/" + name)  # ancien identifiant : concepts/x
+    full = None
     for rel in candidates:
         full = _note_path(rel)
         if full is not None:
-            return _read_text(full)
+            break
 
-    wanted = fold(name[:-3])
-    for note in _iter_notes():
-        if wanted in (fold(note["title"]), fold(note["id"][:-3]), fold(Path(note["id"]).stem)):
-            return _read_text(note["path"])
-    raise ToolError(f"Note introuvable : {given}. Utiliser memory_search.")
+    if full is None:
+        wanted = fold(name[:-3])
+        for note in _iter_notes():
+            if wanted in (fold(note["title"]), fold(note["id"][:-3]), fold(Path(note["id"]).stem)):
+                full = note["path"]
+                break
+    if full is None:
+        raise ToolError(f"Note introuvable : {given}. Utiliser memory_search.")
+
+    raw = full.read_text(encoding="utf-8", errors="replace")
+    front, _ = split_frontmatter(raw)
+    return {
+        "path": full.relative_to(config.VAULT_DIR.resolve()).as_posix(),
+        "title": front_value(front, "title") or full.stem,
+        "text": raw[:max_chars],
+        "truncated": len(raw) > max_chars,
+    }
+
+
+def read(path):
+    note = open_note(path)
+    text = note["text"]
+    if note["truncated"]:
+        text += "\n\n...(tronqué)"
+    return text
 
 
 def _normalized(text):

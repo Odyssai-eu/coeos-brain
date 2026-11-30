@@ -393,5 +393,187 @@ class CaptureTests(VaultTestCase):
             self.assertEqual(content.count(f"Note concurrente numéro {index:02d} "), 1)
 
 
+class FindTests(VaultTestCase):
+    def test_wiki_seul(self):
+        self.write("knowledge/concepts/rag-pipeline.md",
+                   "---\ntitle: Pipeline RAG\nupdated: 2026-11-20\n---\n\n"
+                   "# Pipeline RAG\n\nLe pipeline RAG decoupe les documents.\n")
+        result = memory.find("pipeline rag")
+        self.assertEqual(result["passages"], [])
+        self.assertEqual(result["notes"], [{
+            "path": "knowledge/concepts/rag-pipeline.md",
+            "title": "Pipeline RAG",
+            "updated": "2026-11-20",
+            "summary": "Le pipeline RAG decoupe les documents.",
+            "extract": "",
+        }])
+
+    def test_passages_seuls(self):
+        self.urlopen.return_value = _response({"response": RAG_EXAMPLE})
+        result = memory.find("arret pdf")
+        self.assertEqual(result["notes"], [])
+        self.assertEqual([p["path"] for p in result["passages"]], [
+            "sources/perso/2026-11/test-gateway-arret-pdf-f73a07ac.md",
+            "sources/perso/2026-11/identifiant-europeen-de-la-jurisprudence-5a68812f.md",
+        ])
+        self.assertEqual(result["passages"][0]["text"],
+                         "# TEST gateway arret PDF TEST gateway : arret...")
+
+    def test_les_deux(self):
+        self.write("knowledge/concepts/arret.md", "# Arret\n\nNote sur l arret du gateway.\n")
+        self.urlopen.return_value = _response({"response": RAG_EXAMPLE})
+        result = memory.find("arret gateway")
+        self.assertEqual(len(result["notes"]), 1)
+        self.assertEqual(len(result["passages"]), 2)
+
+    def test_rien(self):
+        self.write("knowledge/concepts/autre.md", "Un texte sans rapport.\n")
+        self.assertEqual(memory.find("zzqx"), {"notes": [], "passages": []})
+
+    def test_query_vide(self):
+        with self.assertRaisesRegex(memory.ToolError, "query est vide"):
+            memory.find("   ")
+
+    def test_extrait_vide_quand_il_repete_le_resume(self):
+        self.write("knowledge/concepts/court.md", "Le pipeline est court.\n")
+        note = memory.find("pipeline")["notes"][0]
+        self.assertEqual(note["summary"], "Le pipeline est court.")
+        self.assertEqual(note["extract"], "")
+
+    def test_extrait_garde_si_different_du_resume(self):
+        self.write("knowledge/concepts/detail.md",
+                   "Résumé général du sujet.\n\nDétail : la clé alpha sert au test.\n")
+        note = memory.find("alpha")["notes"][0]
+        self.assertEqual(note["summary"], "Résumé général du sujet.")
+        self.assertEqual(note["extract"], "Détail : la clé alpha sert au test.")
+
+    def test_titre_du_passage_lu_dans_la_note(self):
+        self.write("sources/perso/2026-11/test-gateway-arret-pdf-f73a07ac.md",
+                   "---\ntitle: Rapport annuel\n---\n\nCorps du rapport.\n")
+        self.urlopen.return_value = _response({"response": RAG_EXAMPLE})
+        passage = memory.find("arret")["passages"][0]
+        self.assertEqual(passage["title"], "Rapport annuel")
+
+    def test_titre_de_repli_si_note_absente(self):
+        self.urlopen.return_value = _response({"response": RAG_EXAMPLE})
+        passage = memory.find("arret")["passages"][0]
+        self.assertEqual(passage["title"], "test-gateway-arret-pdf-f73a07ac")
+
+    def test_passage_sans_source(self):
+        self.urlopen.return_value = _response(
+            {"response": '{"reference_id": "9", "content": "Orphelin."}'})
+        self.assertEqual(memory.find("orphelin")["passages"],
+                         [{"path": "", "title": "", "text": "Orphelin."}])
+
+    def test_limit_borne(self):
+        for name in ("un", "deux", "trois", "quatre"):
+            self.write(f"knowledge/concepts/alpha-{name}.md",
+                       f"---\ntitle: Alpha {name}\n---\n\nTexte alpha.\n")
+        self.assertEqual(len(memory.find("alpha", limit=2)["notes"]), 2)
+        self.assertEqual(len(memory.find("alpha", limit=0)["notes"]), 1)
+        self.assertEqual(len(memory.find("alpha", limit=99)["notes"]), 4)
+
+
+class OpenNoteTests(VaultTestCase):
+    NOTE = "---\ntitle: Pipeline RAG\n---\n\nCorps de la note.\n"
+
+    def setUp(self):
+        super().setUp()
+        self.write("knowledge/concepts/rag-pipeline.md", self.NOTE)
+
+    def test_chemin_complet(self):
+        note = memory.open_note("knowledge/concepts/rag-pipeline.md")
+        self.assertEqual(note, {
+            "path": "knowledge/concepts/rag-pipeline.md",
+            "title": "Pipeline RAG",
+            "text": self.NOTE,
+            "truncated": False,
+        })
+
+    def test_sans_md(self):
+        self.assertEqual(memory.open_note("knowledge/concepts/rag-pipeline")["path"],
+                         "knowledge/concepts/rag-pipeline.md")
+
+    def test_crochets(self):
+        self.assertEqual(memory.open_note("[[knowledge/concepts/rag-pipeline]]")["path"],
+                         "knowledge/concepts/rag-pipeline.md")
+
+    def test_ancien_identifiant(self):
+        self.assertEqual(memory.open_note("concepts/rag-pipeline")["path"],
+                         "knowledge/concepts/rag-pipeline.md")
+        self.assertEqual(memory.open_note("concepts/rag-pipeline.md")["path"],
+                         "knowledge/concepts/rag-pipeline.md")
+
+    def test_par_titre(self):
+        self.assertEqual(memory.open_note("Pipeline RAG")["path"],
+                         "knowledge/concepts/rag-pipeline.md")
+
+    def test_chemin_relatif_posix_daily(self):
+        self.write("daily/2026-11-29.md", "# Daily Log\n\nJournal du jour.\n")
+        note = memory.open_note("daily/2026-11-29.md")
+        self.assertEqual(note["path"], "daily/2026-11-29.md")
+        self.assertNotIn("\\", note["path"])
+
+    def test_titre_de_repli(self):
+        self.write("knowledge/concepts/sans-titre.md", "Pas de frontmatter.\n")
+        note = memory.open_note("knowledge/concepts/sans-titre.md")
+        self.assertEqual(note["title"], "sans-titre")
+
+    def test_troncature(self):
+        self.write("knowledge/concepts/long.md", "a" * 60_500)
+        note = memory.open_note("knowledge/concepts/long.md")
+        self.assertTrue(note["truncated"])
+        self.assertEqual(note["text"], "a" * 60_000)
+
+    def test_max_chars_explicite(self):
+        self.write("knowledge/concepts/long.md", "b" * 1_500)
+        short = memory.open_note("knowledge/concepts/long.md", 1_000)
+        self.assertTrue(short["truncated"])
+        self.assertEqual(short["text"], "b" * 1_000)
+        full = memory.open_note("knowledge/concepts/long.md", memory.MAX_PAGE_CHARS)
+        self.assertFalse(full["truncated"])
+        self.assertEqual(full["text"], "b" * 1_500)
+
+    def test_read_reste_identique(self):
+        self.write("knowledge/concepts/long.md", "c" * 60_500)
+        self.assertEqual(memory.read("knowledge/concepts/long.md"),
+                         memory.open_note("knowledge/concepts/long.md")["text"]
+                         + "\n\n...(tronqué)")
+
+    def test_racine_non_autorisee(self):
+        self.write("notes/x.md", "Secret hors racines.\n")
+        for name in ("notes/x.md", "notes/x"):
+            with self.subTest(name=name), self.assertRaisesRegex(
+                    memory.ToolError, "Note introuvable"):
+                memory.open_note(name)
+
+    def test_hors_vault(self):
+        self.write("x.md", "placeholder\n")
+        (self.outside / "secret.md").write_text("Secret exterieur.\n", encoding="utf-8")
+        for name in ("../outside/secret.md", "knowledge/../../outside/secret.md",
+                     str(self.outside / "secret.md")):
+            with self.subTest(name=name), self.assertRaisesRegex(
+                    memory.ToolError, "Note introuvable"):
+                memory.open_note(name)
+
+    def test_lien_symbolique_hors_vault(self):
+        secret = self.outside / "secret.md"
+        secret.write_text("Secret exterieur.\n", encoding="utf-8")
+        os.symlink(secret, self.vault / "knowledge" / "leak.md")
+        with self.assertRaisesRegex(memory.ToolError, "Note introuvable"):
+            memory.open_note("knowledge/leak.md")
+
+    def test_introuvable_message_exact(self):
+        with self.assertRaisesRegex(memory.ToolError,
+                                    r"Note introuvable : inconnue\. Utiliser memory_search\."):
+            memory.open_note("inconnue")
+
+    def test_path_vide(self):
+        with self.assertRaisesRegex(memory.ToolError, "path est vide"):
+            memory.open_note("  ")
+        with self.assertRaisesRegex(memory.ToolError, "path est vide"):
+            memory.open_note("[[]]")
+
+
 if __name__ == "__main__":
     unittest.main()

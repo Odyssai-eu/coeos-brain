@@ -84,6 +84,45 @@ progress::-moz-progress-bar { background:var(--accent); border-radius:3px; }
 .st { font-size:12px; flex:none; white-space:nowrap; }
 .st.ok { color:var(--ok); }
 .st.ko { color:var(--ko); }
+input[type=search] { background:#0d1117; border:1px solid var(--line); color:var(--txt);
+       border-radius:6px; padding:7px 9px; font:inherit; font-size:13px; }
+.compose input[type=search] { flex:1 1 260px; min-width:0; }
+#results h3 { font-size:12px; text-transform:uppercase; letter-spacing:.06em; color:var(--dim);
+              margin:16px 0 6px; font-weight:600; }
+#results h3:first-child { margin-top:14px; }
+.snip { font-size:13px; margin-top:4px; overflow-wrap:anywhere; }
+a.notelink { color:var(--accent); text-decoration:none; overflow-wrap:anywhere; }
+a.notelink:hover { text-decoration:underline; }
+a.ttl.notelink { color:var(--txt); }
+a.ttl.notelink:hover { color:var(--accent); }
+.meta a { color:var(--accent); }
+#reader { background:var(--card); color:var(--txt); border:1px solid var(--line); border-radius:8px;
+          padding:0; width:min(820px, calc(100vw - 24px)); max-width:calc(100vw - 24px);
+          max-height:90vh; max-height:90dvh; }
+#reader[open] { display:flex; flex-direction:column; }
+#reader::backdrop { background:rgba(5,8,12,.7); }
+#reader .rhead { display:flex; gap:10px; align-items:center; justify-content:space-between;
+                 padding:14px 16px; border-bottom:1px solid var(--line); flex:none; }
+#reader-title { font-size:15px; margin:0; text-transform:none; letter-spacing:0; color:var(--txt);
+                min-width:0; overflow-wrap:anywhere; }
+#reader-meta { margin:0; padding:10px 16px 0; font-size:12px; overflow-wrap:anywhere; flex:none; }
+#reader-msg { margin:8px 16px 0; font-size:12px; flex:none; }
+#reader-body { flex:1 1 auto; min-height:0; overflow-y:auto; padding:14px 16px 20px; }
+.md { line-height:1.6; overflow-wrap:anywhere; }
+.md p, .md ul, .md ol, .md blockquote, .md pre { margin:0 0 12px; }
+.md ul, .md ol { padding-left:22px; }
+.md h3, .md h4, .md h5, .md h6 { margin:18px 0 8px; line-height:1.3; color:var(--txt); }
+.md h3 { font-size:17px; }
+.md h4 { font-size:15px; }
+.md h5, .md h6 { font-size:14px; }
+.md blockquote { margin-left:0; padding:2px 12px; border-left:3px solid var(--line); color:var(--dim); }
+.md hr { border:none; border-top:1px solid var(--line); margin:16px 0; }
+.md a { color:var(--accent); }
+.md code, .md pre { font-family:ui-monospace,Menlo,Consolas,monospace; font-size:12.5px;
+                    white-space:pre-wrap; overflow-wrap:anywhere; }
+.md code { background:#0d1117; border:1px solid var(--line); border-radius:4px; padding:0 4px; }
+.md pre { background:#0d1117; border:1px solid var(--line); border-radius:6px; padding:10px 12px; }
+.md pre code { background:none; border:none; padding:0; }
 @media (max-width:600px) {
   .row { flex-wrap:wrap; }
   .row .grow { flex-basis:100%; }
@@ -109,6 +148,18 @@ progress::-moz-progress-bar { background:var(--accent); border-radius:3px; }
     <button type="button" class="ghost" id="tokensave">Enregistrer</button>
     <span id="tokenmsg" class="msg" role="status"></span>
   </div>
+
+  <section class="card" aria-labelledby="h-search">
+    <h2 id="h-search">Chercher</h2>
+    <div class="compose">
+      <input type="search" id="q" placeholder="Une question, un nom, un sujet"
+             aria-label="Chercher dans la mémoire" maxlength="500" autocomplete="off">
+      <button type="button" class="act" id="find" disabled>Chercher</button>
+    </div>
+    <p id="searchmsg" class="dim" role="status" hidden></p>
+    <div id="results" hidden></div>
+    <p class="foot"><button type="button" class="ghost" id="searchclear" hidden>Effacer</button></p>
+  </section>
 
   <section class="card" aria-labelledby="h-depot">
     <h2 id="h-depot">Déposer</h2>
@@ -140,6 +191,15 @@ progress::-moz-progress-bar { background:var(--accent); border-radius:3px; }
     </nav>
   </section>
 </main>
+<dialog id="reader" aria-labelledby="reader-title">
+  <header class="rhead">
+    <h2 id="reader-title"></h2>
+    <button type="button" class="ghost" id="reader-close">Fermer</button>
+  </header>
+  <p id="reader-meta" class="dim"></p>
+  <p id="reader-msg" class="dim" role="status" hidden></p>
+  <article id="reader-body" class="md"></article>
+</dialog>
 <script nonce="__NONCE__">
 (function () {
 'use strict';
@@ -176,6 +236,9 @@ const S = {
   focusRole: null,
   queue: [],
   running: false,
+  searchSeq: 0,
+  searchBusy: false,
+  noteSeq: 0,
 };
 
 const el = {
@@ -185,6 +248,10 @@ const el = {
   text: $('#text'), send: $('#send'), sends: $('#sends'), clear: $('#clear'),
   filters: $('#filters'), empty: $('#empty'), docs: $('#docs'), pager: $('#pager'),
   prev: $('#prev'), next: $('#next'), pageinfo: $('#pageinfo'),
+  q: $('#q'), find: $('#find'), searchmsg: $('#searchmsg'), results: $('#results'),
+  searchclear: $('#searchclear'), reader: $('#reader'), readerTitle: $('#reader-title'),
+  readerMeta: $('#reader-meta'), readerMsg: $('#reader-msg'), readerBody: $('#reader-body'),
+  readerClose: $('#reader-close'),
 };
 
 // Assistant de construction : aucun HTML brut, seulement des noeuds et du texte.
@@ -444,16 +511,22 @@ function docRow(doc) {
   const ttl = doc.title || '(sans titre)';
   const isSession = doc.kind === 'session';
   const linked = doc.kind === 'url' && isHttp(doc.origin);
-  const titleEl = linked
-    ? h('a', {class: 'ttl', href: doc.origin, target: '_blank', rel: 'noopener noreferrer', title: ttl, text: ttl})
-    : h('span', {class: 'ttl', title: ttl, text: ttl});
+  const notePath = notePathOf(doc);
+  let titleEl;
+  if (notePath) {
+    titleEl = h('a', {class: 'ttl notelink', href: '#note=' + encodeURIComponent(notePath), title: ttl, text: ttl});
+  } else if (linked) {
+    titleEl = h('a', {class: 'ttl', href: doc.origin, target: '_blank', rel: 'noopener noreferrer', title: ttl, text: ttl});
+  } else {
+    titleEl = h('span', {class: 'ttl', title: ttl, text: ttl});
+  }
   const date = h('time', {'data-iso': doc.created_at, title: fullDate(doc.created_at), text: when(doc.created_at)});
   const busy = !!S.busy[doc.id];
   const rowMsg = S.rowMsg[doc.id];
 
   const body = h('div', {class: 'grow'},
     h('div', {class: 'head'}, h('span', {class: 'pill ' + cls, text: label}), titleEl),
-    h('div', {class: 'meta'}, provenance(doc), ' · ', date),
+    h('div', {class: 'meta'}, provenanceNode(doc), ' · ', date),
     (doc.status === 'failed' && doc.error) ? h('div', {class: 'err', text: doc.error}) : null,
     (doc.status === 'deleting' && doc.error) ? h('div', {class: 'meta', text: doc.error}) : null,
     rowMsg ? h('div', {class: 'meta', text: rowMsg.text}) : null);
@@ -688,6 +761,347 @@ function updateSendBtn() {
   el.send.disabled = !el.text.value.trim();
 }
 
+// Note liée à une ligne de documents : document prêt, ou session avec son journal.
+function notePathOf(doc) {
+  if (doc.kind === 'session') return (doc.meta && doc.meta.daily) || '';
+  return doc.status === 'done' ? (doc.source_path || '') : '';
+}
+
+// Provenance d'un document prêt venu d'une adresse web : l'hôte ouvre l'adresse d'origine.
+function provenanceNode(doc) {
+  if (doc.kind === 'url' && doc.status === 'done' && isHttp(doc.origin)) {
+    return extLink(doc.origin, hostOf(doc.origin));
+  }
+  return provenance(doc);
+}
+
+function extLink(url, text) {
+  return h('a', {href: url, target: '_blank', rel: 'noopener noreferrer', text: text});
+}
+
+// Coupe un texte à n caractères (et non à n octets), avec une ellipse.
+function cut(s, n) {
+  const chars = Array.from(String(s || ''));
+  return chars.length > n ? chars.slice(0, n).join('') + '…' : chars.join('');
+}
+
+function snip(text, prefix) {
+  const s = cut(String(text || '').trim(), 400);
+  return s ? h('div', {class: 'snip', text: (prefix || '') + s}) : null;
+}
+
+// ---- Recherche ----
+function searchMsg(text, cls) {
+  el.searchmsg.className = cls || 'dim';
+  el.searchmsg.textContent = text || '';
+  el.searchmsg.hidden = !text;
+}
+
+function updateFindBtn() {
+  el.find.disabled = S.searchBusy || !el.q.value.trim();
+}
+
+function syncClear() {
+  el.searchclear.hidden = !el.q.value && el.results.hidden;
+}
+
+function hitTitle(path, title) {
+  const txt = title || path || '(source inconnue)';
+  if (path) return h('a', {class: 'notelink', href: '#note=' + encodeURIComponent(path), text: txt});
+  return h('span', {class: 'ttl', text: txt});
+}
+
+function passageRow(p) {
+  const path = String(p.path || '');
+  return h('li', {class: 'row'},
+    h('div', {class: 'grow'},
+      hitTitle(path, p.title),
+      path ? h('div', {class: 'meta', text: path}) : null,
+      snip(p.text, '')));
+}
+
+function noteRow(n) {
+  const path = String(n.path || '');
+  const meta = [path, n.updated ? 'mis à jour ' + n.updated : ''].filter(Boolean).join(' · ');
+  return h('li', {class: 'row'},
+    h('div', {class: 'grow'},
+      hitTitle(path, n.title),
+      meta ? h('div', {class: 'meta', text: meta}) : null,
+      snip(n.summary, ''),
+      snip(n.extract, 'Extrait : ')));
+}
+
+function renderResults(passages, notes) {
+  const groups = [];
+  if (passages.length) {
+    groups.push(h('h3', {text: 'Documents'}), h('ul', {class: 'list'}, passages.map((p) => passageRow(p))));
+  }
+  if (notes.length) {
+    groups.push(h('h3', {text: 'Journal et wiki'}), h('ul', {class: 'list'}, notes.map((n) => noteRow(n))));
+  }
+  el.results.replaceChildren(...groups);
+  el.results.hidden = groups.length === 0;
+}
+
+function searchFailed(text) {
+  el.results.replaceChildren();
+  el.results.hidden = true;
+  searchMsg(text, 'msg ko');
+  syncClear();
+}
+
+function showSearch(q, res) {
+  if (res.net) return searchFailed('La box ne répond pas.');
+  if (res.status === 401) {
+    onAuthFail();
+    return searchFailed('Jeton demandé.');
+  }
+  if (res.status !== 200) return searchFailed('La recherche a échoué : ' + errMsg(res));
+  const notes = Array.isArray(res.data.notes) ? res.data.notes : [];
+  const passages = Array.isArray(res.data.passages) ? res.data.passages : [];
+  if (!notes.length && !passages.length) {
+    el.results.replaceChildren();
+    el.results.hidden = true;
+    searchMsg('Aucun résultat pour « ' + q + ' ».', 'dim');
+  } else {
+    searchMsg('', 'dim');
+    renderResults(passages, notes);
+  }
+  syncClear();
+}
+
+// Une seule recherche compte : une réponse plus ancienne est ignorée.
+async function runSearch() {
+  const q = el.q.value.trim();
+  if (!q) return;
+  const seq = ++S.searchSeq;
+  S.searchBusy = true;
+  updateFindBtn();
+  searchMsg('Recherche en cours', 'dim');
+  const res = await call('GET', '/search?q=' + encodeURIComponent(q) + '&limit=8');
+  if (seq !== S.searchSeq) return;
+  S.searchBusy = false;
+  updateFindBtn();
+  showSearch(q, res);
+}
+
+function clearSearch() {
+  S.searchSeq++;
+  S.searchBusy = false;
+  el.q.value = '';
+  el.results.replaceChildren();
+  el.results.hidden = true;
+  searchMsg('', 'dim');
+  updateFindBtn();
+  syncClear();
+  el.q.focus();
+}
+
+// ---- Lecteur de note ----
+function readerMsg(text, cls) {
+  el.readerMsg.className = cls || 'dim';
+  el.readerMsg.textContent = text || '';
+  el.readerMsg.hidden = !text;
+}
+
+// L'ancre de l'adresse est la seule source de vérité : #note=<chemin> ouvre, toute autre ferme.
+function syncReader() {
+  const m = /^#note=(.+)$/.exec(location.hash);
+  let path = '';
+  if (m) {
+    try { path = decodeURIComponent(m[1]); } catch (e) { path = ''; }
+  }
+  if (!path) {
+    closeReader();
+    return;
+  }
+  if (!el.reader.open) el.reader.showModal();
+  loadNote(path);
+}
+
+// Fermer (bouton, Echap, clic sur le fond) passe toujours par ici : l'adresse perd son ancre
+// tout de suite, sans attendre l'événement close du dialogue. Peut être appelée plusieurs fois.
+function closeReader() {
+  S.noteSeq++;
+  if (location.hash) history.replaceState(null, '', location.pathname + location.search);
+  if (el.reader.open) el.reader.close();
+}
+
+async function loadNote(path) {
+  const seq = ++S.noteSeq;
+  el.readerTitle.textContent = path;
+  el.readerMeta.replaceChildren();
+  el.readerBody.replaceChildren();
+  readerMsg('Lecture en cours', 'dim');
+  const res = await call('GET', '/note?path=' + encodeURIComponent(path));
+  if (seq !== S.noteSeq) return;
+  if (res.net) readerMsg('La box ne répond pas.', 'msg ko');
+  else if (res.status === 200) showNote(res.data);
+  else if (res.status === 404) readerMsg('Note introuvable : elle a peut-être été retirée.', 'msg ko');
+  else if (res.status === 401) {
+    // La barre du jeton est sous le lecteur : on le ferme pour qu'elle soit visible.
+    onAuthFail();
+    closeReader();
+  } else readerMsg('Lecture impossible : ' + errMsg(res), 'msg ko');
+}
+
+function showNote(data) {
+  const parts = splitFront(String(data.text || ''));
+  el.readerTitle.textContent = data.title || data.path || '';
+  el.readerMeta.replaceChildren(...noteMeta(data, parts.front));
+  el.readerBody.replaceChildren(renderMarkdown(parts.body));
+  readerMsg(data.truncated ? 'Note très longue : seul le début est affiché. La lire en entier dans Obsidian.' : '', 'msg dim');
+  el.readerBody.scrollTop = 0;
+  el.reader.scrollTop = 0;
+}
+
+function noteMeta(data, front) {
+  const parts = [String(data.path || '')];
+  if (front.source) {
+    parts.push(' · ', isHttp(front.source) ? extLink(front.source, front.source) : front.source);
+  }
+  const when = front.imported || front.updated;
+  if (when) parts.push(' · ', when);
+  return parts;
+}
+
+// Frontmatter : lignes "cle: valeur" entre deux lignes ---, en tête du texte seulement.
+function splitFront(text) {
+  const front = Object.create(null);
+  if (!text.startsWith('---\n')) return {front: front, body: text};
+  const lines = text.split('\n');
+  let end = -1;
+  for (let i = 1; i < lines.length; i++) {
+    if (lines[i].replace(/\r$/, '') === '---') { end = i; break; }
+  }
+  if (end < 0) return {front: front, body: text};
+  for (const raw of lines.slice(1, end)) {
+    const m = /^([^:]+):\s*(.*)$/.exec(raw.replace(/\r$/, ''));
+    if (!m) continue;
+    let v = m[2].trim();
+    if (v.length >= 2 && (v[0] === '"' || v[0] === "'") && v[v.length - 1] === v[0]) v = v.slice(1, -1);
+    front[m[1].trim()] = v;
+  }
+  return {front: front, body: lines.slice(end + 1).join('\n')};
+}
+
+// Markdown minimal, construit par h() et textContent uniquement. Aucune image, aucune table.
+function renderMarkdown(text) {
+  const out = document.createDocumentFragment();
+  const lines = String(text || '').replace(/\r/g, '').split('\n');
+  let para = [];
+  const flush = () => {
+    if (para.length) out.append(h('p', {}, inline(para.join(' '))));
+    para = [];
+  };
+  let i = 0;
+  while (i < lines.length) {
+    const line = lines[i];
+    if (/^```/.test(line)) {
+      flush();
+      const code = [];
+      i++;
+      while (i < lines.length && !/^```/.test(lines[i])) { code.push(lines[i]); i++; }
+      i++;
+      out.append(h('pre', {}, h('code', {text: code.join('\n')})));
+      continue;
+    }
+    if (line.trim() === '') { flush(); i++; continue; }
+    const hd = /^(#{1,6})\s+(.*)$/.exec(line);
+    if (hd) {
+      flush();
+      const n = hd[1].length;
+      const tag = n === 1 ? 'h3' : n === 2 ? 'h4' : n === 3 ? 'h5' : 'h6';
+      out.append(h(tag, {}, inline(hd[2])));
+      i++;
+      continue;
+    }
+    if (/^(---|\*\*\*|___)\s*$/.test(line)) { flush(); out.append(h('hr')); i++; continue; }
+    if (/^\s*[-*+]\s+/.test(line)) {
+      flush();
+      const items = [];
+      while (i < lines.length && /^\s*[-*+]\s+/.test(lines[i])) {
+        items.push(lines[i].replace(/^\s*[-*+]\s+/, ''));
+        i++;
+      }
+      out.append(h('ul', {}, items.map((t) => h('li', {}, inline(t)))));
+      continue;
+    }
+    if (/^\s*\d+[.)]\s+/.test(line)) {
+      flush();
+      const items = [];
+      while (i < lines.length && /^\s*\d+[.)]\s+/.test(lines[i])) {
+        items.push(lines[i].replace(/^\s*\d+[.)]\s+/, ''));
+        i++;
+      }
+      out.append(h('ol', {}, items.map((t) => h('li', {}, inline(t)))));
+      continue;
+    }
+    if (/^>/.test(line)) {
+      flush();
+      const q = [];
+      while (i < lines.length && /^>/.test(lines[i])) {
+        q.push(lines[i].replace(/^>\s?/, ''));
+        i++;
+      }
+      out.append(h('blockquote', {}, h('p', {}, inline(q.join(' ')))));
+      continue;
+    }
+    if (/^\|/.test(line)) {
+      flush();
+      const rows = [];
+      while (i < lines.length && /^\|/.test(lines[i])) { rows.push(lines[i]); i++; }
+      out.append(h('pre', {class: 'tbl', text: rows.join('\n')}));
+      continue;
+    }
+    para.push(line.trim());
+    i++;
+  }
+  flush();
+  return out;
+}
+
+// Une seule passe : code, [[cible]], image, lien, adresse nue, gras, italique (ordre de priorité).
+const INLINE = /`([^`]+)`|\[\[([^\]|]+)(?:\|([^\]]*))?\]\]|!\[([^\]]*)\]\(([^)\s]+)\)|\[([^\]]+)\]\(([^)\s]+)\)|(https?:\/\/[^\s<>"]+)|\*\*([^*\s](?:[^*]*[^*\s])?)\*\*|\*([^*\s](?:[^*]*[^*\s])?)\*/g;
+
+function inline(text) {
+  const s = String(text || '');
+  const re = new RegExp(INLINE.source, 'g');
+  const out = [];
+  let last = 0;
+  let m;
+  while ((m = re.exec(s)) !== null) {
+    if (m.index > last) out.push(s.slice(last, m.index));
+    last = re.lastIndex;
+    if (m[1] !== undefined) {
+      out.push(h('code', {text: m[1]}));
+    } else if (m[2] !== undefined) {
+      const target = m[2].trim();
+      const label = (m[3] || '').trim();
+      if (target.startsWith('originals/')) out.push(label || target.split('/').pop());
+      else if (target) out.push(h('a', {class: 'notelink', href: '#note=' + encodeURIComponent(target), text: label || target}));
+      else if (label) out.push(label);
+    } else if (m[4] !== undefined) {
+      if (m[4]) out.push(m[4]);
+    } else if (m[6] !== undefined) {
+      out.push(isHttp(m[7]) ? extLink(m[7], m[6]) : m[6]);
+    } else if (m[8] !== undefined) {
+      let url = m[8];
+      const tail = /[.,;:!?)]+$/.exec(url);
+      if (tail) url = url.slice(0, url.length - tail[0].length);
+      re.lastIndex = m.index + url.length;
+      last = re.lastIndex;
+      out.push(extLink(url, url));
+    } else if (m[9] !== undefined) {
+      out.push(h('strong', {text: m[9]}));
+    } else if (m[10] !== undefined) {
+      out.push(h('em', {text: m[10]}));
+    }
+  }
+  if (last < s.length) out.push(s.slice(last));
+  return out;
+}
+
 function init() {
   el.host.textContent = location.hostname || '';
   if (location.hostname) el.admin.href = 'http://' + location.hostname + ':8080';
@@ -727,6 +1141,27 @@ function init() {
   el.tokeninput.addEventListener('keydown', (e) => { if (e.key === 'Enter') saveToken(); });
   el.prev.addEventListener('click', () => { S.offset = Math.max(0, S.offset - PAGE); loadList(); });
   el.next.addEventListener('click', () => { S.offset += PAGE; loadList(); });
+
+  el.q.addEventListener('input', () => { updateFindBtn(); syncClear(); });
+  el.q.addEventListener('keydown', (e) => {
+    if (e.key === 'Enter') {
+      e.preventDefault();
+      if (!el.find.disabled) runSearch();
+    }
+  });
+  el.find.addEventListener('click', () => runSearch());
+  el.searchclear.addEventListener('click', clearSearch);
+  el.readerClose.addEventListener('click', closeReader);
+  el.reader.addEventListener('click', (e) => {
+    if (e.target !== el.reader) return;
+    const r = el.reader.getBoundingClientRect();
+    const outside = e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom;
+    if (outside) closeReader();
+  });
+  // Echap passe par cancel. L'événement close n'est pas écouté : il arrive en différé et
+  // effacerait l'ancre d'une note rouverte entre-temps ; closeReader a déjà tout fait.
+  el.reader.addEventListener('cancel', closeReader);
+  window.addEventListener('hashchange', syncReader);
 
   // Glisser un fichier n'importe où sur la fenêtre : la zone s'allume, le navigateur n'ouvre rien.
   let dragTimer = 0;
@@ -770,6 +1205,9 @@ function init() {
   renderList();
   renderChrome();
   loadList();
+  updateFindBtn();
+  syncClear();
+  syncReader();
 }
 
 init();

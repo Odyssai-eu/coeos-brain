@@ -206,5 +206,176 @@ class FiltreDeStatutsTests(AppTestCase):
         self.assertIsNone(self.list_documents.call_args.kwargs["status"])
 
 
+RESULTAT = {"notes": [{"path": "knowledge/a.md", "title": "A", "updated": "",
+                       "summary": "Premier paragraphe.", "extract": ""}],
+            "passages": [{"path": "sources/perso/2026-11/b-1a2b3c4d.md",
+                          "title": "B", "text": "Extrait du document."}]}
+NOTE = {"path": "knowledge/a.md", "title": "A",
+        "text": "---\ntitle: A\n---\n\nCorps.", "truncated": False}
+
+
+class RechercheTests(AppTestCase):
+    def setUp(self):
+        super().setUp()
+        self.find = self._patch(app_mod.memory, "find", return_value=RESULTAT)
+
+    def test_succes(self):
+        reponse = self.client.get("/search?q=bail")
+        self.assertEqual(reponse.status_code, 200)
+        self.assertEqual(reponse.json(), {"query": "bail", **RESULTAT})
+        self.find.assert_called_once_with("bail", 8)
+
+    def test_q_nettoyee(self):
+        reponse = self.client.get("/search?q=%20%20bail%20%20")
+        self.assertEqual(reponse.json()["query"], "bail")
+        self.find.assert_called_once_with("bail", 8)
+
+    def test_q_vide_400(self):
+        reponse = self.client.get("/search?q=%20%20")
+        self.assertEqual(reponse.status_code, 400)
+        self.assertEqual(reponse.json(), {"detail": "Question vide."})
+        self.find.assert_not_called()
+
+    def test_q_absente_400(self):
+        reponse = self.client.get("/search")
+        self.assertEqual(reponse.status_code, 400)
+        self.find.assert_not_called()
+
+    def test_q_501_caracteres_400(self):
+        reponse = self.client.get("/search?q=" + "a" * 501)
+        self.assertEqual(reponse.status_code, 400)
+        self.assertEqual(reponse.json(), {"detail": "Question trop longue."})
+        self.find.assert_not_called()
+
+    def test_q_500_caracteres_accepte(self):
+        reponse = self.client.get("/search?q=" + "a" * 500)
+        self.assertEqual(reponse.status_code, 200)
+
+    def test_limit_99_ramene_a_10(self):
+        self.client.get("/search?q=bail&limit=99")
+        self.find.assert_called_once_with("bail", 10)
+
+    def test_limit_0_ramene_a_1(self):
+        self.client.get("/search?q=bail&limit=0")
+        self.find.assert_called_once_with("bail", 1)
+
+    def test_hote_etranger_403(self):
+        reponse = self.client.get("/search?q=bail", headers={"Host": "evil.example"})
+        self.assertEqual(reponse.status_code, 403)
+        self.find.assert_not_called()
+
+    def test_origine_tierce_403(self):
+        reponse = self.client.get("/search?q=bail", headers=TIERS)
+        self.assertEqual(reponse.status_code, 403)
+        self.find.assert_not_called()
+
+
+class RechercheModeAJetonTests(AppTestCase):
+    open_mode = False
+
+    def setUp(self):
+        super().setUp()
+        self.find = self._patch(app_mod.memory, "find", return_value=RESULTAT)
+
+    def test_sans_jeton_401(self):
+        reponse = self.client.get("/search?q=bail")
+        self.assertEqual(reponse.status_code, 401)
+        self.assertEqual(reponse.json(), {"error": "unauthorized"})
+        self.find.assert_not_called()
+
+    def test_avec_le_bon_jeton_200(self):
+        reponse = self.client.get("/search?q=bail", headers={"X-Admin-Token": TOKEN})
+        self.assertEqual(reponse.status_code, 200)
+        self.find.assert_called_once_with("bail", 8)
+
+
+class LectureNoteTests(AppTestCase):
+    def setUp(self):
+        super().setUp()
+        self.open_note = self._patch(app_mod.memory, "open_note", return_value=NOTE)
+
+    def test_succes(self):
+        reponse = self.client.get("/note?path=knowledge/a.md")
+        self.assertEqual(reponse.status_code, 200)
+        self.assertEqual(reponse.json(), NOTE)
+        self.open_note.assert_called_once_with("knowledge/a.md",
+                                               app_mod.memory.MAX_PAGE_CHARS)
+
+    def test_chemin_nettoye(self):
+        self.client.get("/note?path=%20knowledge/a.md%20")
+        self.open_note.assert_called_once_with("knowledge/a.md",
+                                               app_mod.memory.MAX_PAGE_CHARS)
+
+    def test_path_vide_400(self):
+        for url in ("/note?path=%20%20", "/note"):
+            with self.subTest(url=url):
+                reponse = self.client.get(url)
+                self.assertEqual(reponse.status_code, 400)
+                self.assertEqual(reponse.json(), {"detail": "Chemin vide."})
+        self.open_note.assert_not_called()
+
+    def test_tool_error_404(self):
+        self.open_note.side_effect = app_mod.memory.ToolError("Note introuvable : x.")
+        reponse = self.client.get("/note?path=x")
+        self.assertEqual(reponse.status_code, 404)
+        self.assertEqual(reponse.json(), {"detail": "Note introuvable."})
+
+    def test_hote_etranger_403(self):
+        reponse = self.client.get("/note?path=knowledge/a.md",
+                                  headers={"Host": "evil.example"})
+        self.assertEqual(reponse.status_code, 403)
+        self.open_note.assert_not_called()
+
+    def test_origine_tierce_403(self):
+        reponse = self.client.get("/note?path=knowledge/a.md", headers=TIERS)
+        self.assertEqual(reponse.status_code, 403)
+        self.open_note.assert_not_called()
+
+
+class LectureNoteModeAJetonTests(AppTestCase):
+    open_mode = False
+
+    def setUp(self):
+        super().setUp()
+        self.open_note = self._patch(app_mod.memory, "open_note", return_value=NOTE)
+
+    def test_sans_jeton_401(self):
+        reponse = self.client.get("/note?path=knowledge/a.md")
+        self.assertEqual(reponse.status_code, 401)
+        self.open_note.assert_not_called()
+
+    def test_avec_le_bon_jeton_200(self):
+        reponse = self.client.get("/note?path=knowledge/a.md",
+                                  headers={"X-Admin-Token": TOKEN})
+        self.assertEqual(reponse.status_code, 200)
+
+
+class CatalogueHoteLocalTests(AppTestCase):
+    def test_documents_hote_etranger_403(self):
+        reponse = self.client.get("/documents", headers={"Host": "evil.example"})
+        self.assertEqual(reponse.status_code, 403)
+        self.list_documents.assert_not_called()
+
+    def test_documents_origine_tierce_403(self):
+        reponse = self.client.get("/documents", headers=TIERS)
+        self.assertEqual(reponse.status_code, 403)
+        self.list_documents.assert_not_called()
+
+    def test_inbox_get_hote_etranger_403(self):
+        reponse = self.client.get("/inbox/d-1", headers={"Host": "evil.example"})
+        self.assertEqual(reponse.status_code, 403)
+        self.get.assert_not_called()
+
+    def test_inbox_get_origine_tierce_403(self):
+        reponse = self.client.get("/inbox/d-1", headers=TIERS)
+        self.assertEqual(reponse.status_code, 403)
+        self.get.assert_not_called()
+
+    def test_inbox_get_hote_local_200(self):
+        reponse = self.client.get("/inbox/d-1", headers=LOCAL)
+        self.assertEqual(reponse.status_code, 200)
+        self.assertEqual(reponse.json()["id"], "d-1")
+
+
 if __name__ == "__main__":
     unittest.main()

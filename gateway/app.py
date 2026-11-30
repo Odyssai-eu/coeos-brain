@@ -20,6 +20,7 @@ import clip
 import home
 import intake
 import mcp_http
+import memory
 import sessions
 import vaultsync
 import worker
@@ -40,6 +41,9 @@ DB_ESSAIS = 30
 DB_ATTENTE = 2
 # Chemins servis sans jeton : pages statiques, sans secret (/clip a son propre jeton).
 PUBLIC_PATHS = ("/", "/health", "/clip")
+# Recherche et lecture depuis la page de la box (memes fonctions que Claude).
+SEARCH_MAX_CHARS = 500
+SEARCH_LIMIT = 8
 
 
 # ---------------------------------------------------------------- utilitaires
@@ -197,7 +201,8 @@ async def inbox_create(request: Request) -> dict:
 
 
 @app.get("/inbox/{doc_id}")
-def inbox_get(doc_id: str) -> dict:
+def inbox_get(doc_id: str, request: Request) -> dict:
+    _local_only(request)
     row = db.get(doc_id)
     if row is None:
         raise HTTPException(404, "entree inconnue")
@@ -235,8 +240,9 @@ def inbox_delete(doc_id: str, request: Request) -> dict:
 
 
 @app.get("/documents")
-def documents(status: str | None = None, space: str | None = None,
+def documents(request: Request, status: str | None = None, space: str | None = None,
               limit: int = 50, offset: int = 0) -> dict:
+    _local_only(request)
     statuts = _statuts(status)
     space = space or None
     limit = min(max(limit, 1), 200)
@@ -244,3 +250,29 @@ def documents(status: str | None = None, space: str | None = None,
     lignes = db.list_documents(status=statuts, space=space, limit=limit,
                                offset=offset)
     return {"items": [_serialize(r) for r in lignes], "counts": db.counts()}
+
+
+@app.get("/search")
+def search(request: Request, q: str = "", limit: int = SEARCH_LIMIT) -> dict:
+    """Cherche dans la memoire (wiki, journal, documents) : lecture seule."""
+    _local_only(request)
+    question = q.strip()
+    if not question:
+        raise HTTPException(400, "Question vide.")
+    if len(question) > SEARCH_MAX_CHARS:
+        raise HTTPException(400, "Question trop longue.")
+    borne = min(max(limit, 1), memory.MAX_SEARCH_LIMIT)
+    return {"query": question, **memory.find(question, borne)}
+
+
+@app.get("/note")
+def note(request: Request, path: str = "") -> dict:
+    """Lit une note du vault, frontmatter compris : lecture seule."""
+    _local_only(request)
+    chemin = path.strip()
+    if not chemin:
+        raise HTTPException(400, "Chemin vide.")
+    try:
+        return memory.open_note(chemin, memory.MAX_PAGE_CHARS)
+    except memory.ToolError:
+        raise HTTPException(404, "Note introuvable.") from None
