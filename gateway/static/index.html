@@ -785,8 +785,19 @@ function cut(s, n) {
   return chars.length > n ? chars.slice(0, n).join('') + '…' : chars.join('');
 }
 
+// Extrait lisible : la syntaxe Markdown (liens, titres, gras, code) laisse place à son texte.
+function plain(text) {
+  return String(text || '')
+    .replace(/!?\[([^\]]*)\]\([^)\s]+\)/g, '$1')
+    .replace(/\[\[([^\]|]+)(?:\|([^\]]*))?\]\]/g, (m, a, b) => b || a)
+    .replace(/(^|\s)#{1,6}\s+/g, '$1')
+    .replace(/\*\*|`/g, '')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
 function snip(text, prefix) {
-  const s = cut(String(text || '').trim(), 400);
+  const s = cut(plain(text), 400);
   return s ? h('div', {class: 'snip', text: (prefix || '') + s}) : null;
 }
 
