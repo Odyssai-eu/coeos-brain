@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import email.message
+import io
 import json
 import subprocess
 import sys
@@ -42,6 +43,24 @@ class FakeResponse:
 
     def __exit__(self, *exc):
         return False
+
+
+def _json_reply(obj) -> FakeResponse:
+    """Corps JSON 200 renvoye par le fournisseur d'OCR."""
+    return FakeResponse(json.dumps(obj).encode("utf-8"))
+
+
+def _reply(content="texte", finish=None) -> FakeResponse:
+    """Reponse OCR normale : un choice, finish_reason optionnel."""
+    choice = {"message": {"content": content}}
+    if finish is not None:
+        choice["finish_reason"] = finish
+    return _json_reply({"choices": [choice]})
+
+
+def _http_error(code: int, body: bytes = b"") -> urllib.error.HTTPError:
+    return urllib.error.HTTPError("https://ocr.example.test/v1/chat/completions",
+                                  code, "msg", {}, io.BytesIO(body))
 
 
 class CheckUrlTests(unittest.TestCase):
@@ -188,6 +207,49 @@ class ConvertFileTests(unittest.TestCase):
             "## Page 10\n\ntexte page-10.png",
         )
 
+    def test_ocr_pdf_saute_les_pages_vides(self):
+        path = self.dir / "scan.pdf"
+        textes = {"page-1.png": "A", "page-2.png": "", "page-3.png": "C"}
+
+        def fake_run(args):
+            if args[0] == "pdftoppm":
+                prefix = args[-1]
+                for name in textes:
+                    Path(prefix + name[len("page"):]).write_bytes(b"png")
+                return ""
+            raise AssertionError(f"outil inattendu : {args[0]}")
+
+        with mock.patch.object(convert, "run_tool", side_effect=fake_run), \
+                mock.patch.object(convert, "ocr_image",
+                                  side_effect=lambda p: textes[Path(p).name]):
+            markdown = convert.ocr_pdf(path)
+        self.assertEqual(markdown, "## Page 1\n\nA\n\n## Page 3\n\nC")
+
+    def test_ocr_pdf_sans_aucun_texte(self):
+        path = self.dir / "vide.pdf"
+
+        def fake_run(args):
+            if args[0] == "pdftoppm":
+                prefix = args[-1]
+                for n in (1, 2, 3):
+                    Path(f"{prefix}-{n}.png").write_bytes(b"png")
+                return ""
+            raise AssertionError(f"outil inattendu : {args[0]}")
+
+        with mock.patch.object(convert, "run_tool", side_effect=fake_run), \
+                mock.patch.object(convert, "ocr_image", return_value=""):
+            with self.assertRaises(ConversionError) as ctx:
+                convert.ocr_pdf(path)
+        self.assertEqual(str(ctx.exception), "aucun texte lu dans ce PDF")
+
+    def test_image_sans_texte_lu(self):
+        path = self.dir / "blanc.png"
+        path.write_bytes(b"\x89PNG fake")
+        with mock.patch.object(convert, "ocr_image", return_value=""):
+            with self.assertRaises(ConversionError) as ctx:
+                convert.convert_file(path)
+        self.assertEqual(str(ctx.exception), "aucun texte lu dans cette image")
+
     def test_pandoc_pour_docx(self):
         path = self.dir / "rapport.docx"
         path.write_bytes(b"docx fake")
@@ -265,7 +327,7 @@ class OcrImageTests(unittest.TestCase):
         self.assertEqual(request.get_header("Authorization"), "Bearer sk-test")
         body = json.loads(request.data.decode("utf-8"))
         self.assertEqual(body["model"], "vision-test")
-        self.assertEqual(body["max_tokens"], 4000)
+        self.assertEqual(body["max_tokens"], 16000)
         image_url = body["messages"][0]["content"][1]["image_url"]["url"]
         self.assertTrue(image_url.startswith("data:image/jpeg;base64,"))
 
@@ -292,15 +354,28 @@ class OcrImageTests(unittest.TestCase):
             convert.ocr_image(path)
         self.assertFalse(urlopen.call_args[0][0].has_header("Authorization"))
 
-    def test_erreur_reseau(self):
-        path = self.dir / "d.png"
+    def _ocr(self, replies):
+        """ocr_image sur une image factice ; urlopen rend ou leve chaque element de replies.
+
+        Rend (texte ou ConversionError, mock urlopen, mock time.sleep). Aucun vrai delai.
+        """
+        path = self.dir / "scan.png"
         path.write_bytes(b"fake")
         with mock.patch("config.ocr", return_value=OCR_SET), \
-                mock.patch("urllib.request.urlopen",
-                           side_effect=urllib.error.URLError("refuse")):
-            with self.assertRaises(ConversionError) as ctx:
-                convert.ocr_image(path)
-        self.assertTrue(str(ctx.exception).startswith("OCR indisponible"))
+                mock.patch("urllib.request.urlopen", side_effect=replies) as urlopen, \
+                mock.patch("convert.time.sleep") as sleep:
+            try:
+                result = convert.ocr_image(path)
+            except ConversionError as e:
+                result = e
+        return result, urlopen, sleep
+
+    def test_erreur_reseau(self):
+        result, urlopen, sleep = self._ocr([urllib.error.URLError("refuse")] * 3)
+        self.assertIsInstance(result, ConversionError)
+        self.assertTrue(str(result).startswith("OCR indisponible"))
+        self.assertEqual(urlopen.call_count, 3)
+        self.assertEqual(sleep.call_args_list, [mock.call(5), mock.call(20)])
 
     def test_reponse_illisible(self):
         path = self.dir / "e.png"
@@ -311,6 +386,151 @@ class OcrImageTests(unittest.TestCase):
             with self.assertRaises(ConversionError) as ctx:
                 convert.ocr_image(path)
         self.assertEqual(str(ctx.exception), "reponse OCR illisible")
+
+    def test_503_puis_succes(self):
+        result, urlopen, sleep = self._ocr([_http_error(503), _reply("texte lu")])
+        self.assertEqual(result, "texte lu")
+        self.assertEqual(urlopen.call_count, 2)
+        sleep.assert_called_once_with(5)
+
+    def test_503_trois_fois(self):
+        result, urlopen, sleep = self._ocr([_http_error(503)] * 3)
+        self.assertIsInstance(result, ConversionError)
+        self.assertEqual(str(result), "OCR indisponible : HTTP 503")
+        self.assertEqual(urlopen.call_count, 3)
+        self.assertEqual(sleep.call_args_list, [mock.call(5), mock.call(20)])
+
+    def test_400_du_fournisseur_detail_dans_les_metadonnees(self):
+        body = json.dumps({"error": {
+            "message": "Provider returned error",
+            "metadata": {"raw": json.dumps({"message": "image exceeds 5 MB maximum"})},
+        }}).encode("utf-8")
+        result, urlopen, sleep = self._ocr([_http_error(400, body)])
+        self.assertIsInstance(result, ConversionError)
+        self.assertEqual(str(result),
+                         "OCR refuse par le fournisseur (HTTP 400) : image exceeds 5 MB maximum")
+        self.assertEqual(urlopen.call_count, 1)
+        sleep.assert_not_called()
+
+    def test_401_corps_vide(self):
+        result, urlopen, sleep = self._ocr([_http_error(401)])
+        self.assertIsInstance(result, ConversionError)
+        self.assertEqual(str(result), "OCR refuse par le fournisseur (HTTP 401)")
+        self.assertEqual(urlopen.call_count, 1)
+        sleep.assert_not_called()
+
+    def test_200_erreur_429_puis_succes(self):
+        result, urlopen, sleep = self._ocr([
+            _json_reply({"error": {"code": 429, "message": "x"}}),
+            _reply("apres retry"),
+        ])
+        self.assertEqual(result, "apres retry")
+        self.assertEqual(urlopen.call_count, 2)
+        sleep.assert_called_once_with(5)
+
+    def test_200_erreur_400_refus_immediat(self):
+        result, urlopen, sleep = self._ocr([
+            _json_reply({"error": {"code": 400, "message": "bad image"}}),
+        ])
+        self.assertIsInstance(result, ConversionError)
+        self.assertEqual(str(result), "OCR refuse par le fournisseur : bad image")
+        self.assertEqual(urlopen.call_count, 1)
+        sleep.assert_not_called()
+
+    def test_200_sans_choices_ni_erreur_illisible(self):
+        result, urlopen, sleep = self._ocr([_json_reply({"id": "x"})])
+        self.assertIsInstance(result, ConversionError)
+        self.assertEqual(str(result), "reponse OCR illisible")
+        self.assertEqual(urlopen.call_count, 1)
+
+    def test_finish_length_refus_immediat(self):
+        result, urlopen, sleep = self._ocr([_reply("texte coupe", finish="length")])
+        self.assertIsInstance(result, ConversionError)
+        self.assertEqual(str(result),
+                         "OCR : page trop dense, texte coupe par le modele ; "
+                         "choisir un autre modele d OCR")
+        self.assertEqual(urlopen.call_count, 1)
+        sleep.assert_not_called()
+
+    def test_finish_error_puis_succes(self):
+        result, urlopen, sleep = self._ocr([
+            _reply("", finish="error"),
+            _reply("texte propre", finish="stop"),
+        ])
+        self.assertEqual(result, "texte propre")
+        self.assertEqual(urlopen.call_count, 2)
+        sleep.assert_called_once_with(5)
+
+    def test_finish_error_trois_fois(self):
+        result, urlopen, sleep = self._ocr([_reply("", finish="error")] * 3)
+        self.assertIsInstance(result, ConversionError)
+        self.assertEqual(str(result), "OCR : le modele a renvoye une erreur")
+        self.assertEqual(urlopen.call_count, 3)
+
+    def test_finish_stop_contenu_vide_page_blanche(self):
+        result, urlopen, sleep = self._ocr([_reply("", finish="stop")])
+        self.assertEqual(result, "")
+        self.assertEqual(urlopen.call_count, 1)
+
+    def test_sans_finish_reason_fonctionne(self):
+        result, urlopen, sleep = self._ocr([_reply("  sans finish  ")])
+        self.assertEqual(result, "sans finish")
+        self.assertEqual(urlopen.call_count, 1)
+
+    def test_contenu_nul_page_blanche(self):
+        result, urlopen, sleep = self._ocr([_json_reply(
+            {"choices": [{"finish_reason": "stop", "message": {"content": None}}]})])
+        self.assertEqual(result, "")
+        self.assertEqual(urlopen.call_count, 1)
+
+    def test_contenu_non_texte_illisible(self):
+        for message in ({"content": ["a"]}, {"content": 3}, "texte", None):
+            with self.subTest(message=message):
+                result, urlopen, sleep = self._ocr([_json_reply(
+                    {"choices": [{"finish_reason": "stop", "message": message}]})])
+                self.assertIsInstance(result, ConversionError)
+                self.assertEqual(str(result), "reponse OCR illisible")
+
+
+class ProviderDetailTests(unittest.TestCase):
+
+    def detail(self, obj) -> str:
+        return convert._provider_detail(json.dumps(obj).encode("utf-8"))
+
+    def test_metadata_raw_json(self):
+        self.assertEqual(self.detail({"error": {
+            "message": "Provider returned error",
+            "metadata": {"raw": '{"message":"image exceeds 5 MB maximum"}'},
+        }}), "image exceeds 5 MB maximum")
+
+    def test_metadata_raw_texte_brut(self):
+        self.assertEqual(self.detail({"error": {
+            "message": "generique", "metadata": {"raw": "quota depasse"},
+        }}), "quota depasse")
+
+    def test_metadata_raw_vide_repli_sur_message(self):
+        self.assertEqual(self.detail({"error": {
+            "message": "bad", "metadata": {"raw": "   "},
+        }}), "bad")
+
+    def test_message_seul(self):
+        self.assertEqual(self.detail({"error": {"message": "bad image"}}), "bad image")
+
+    def test_rien_d_utile(self):
+        self.assertEqual(self.detail({"error": {}}), "")
+        self.assertEqual(self.detail({"choices": []}), "")
+
+    def test_octets_invalides(self):
+        self.assertEqual(convert._provider_detail(b"\xff\x00 pas du json"), "")
+        self.assertEqual(convert._provider_detail(b""), "")
+
+    def test_coupe_a_200_caracteres(self):
+        detail = self.detail({"error": {"message": "a" * 300}})
+        self.assertEqual(detail, "a" * 200)
+
+    def test_retours_a_la_ligne_replies(self):
+        self.assertEqual(self.detail({"error": {"message": "ligne un\n\n  ligne\tdeux\n"}}),
+                         "ligne un ligne deux")
 
 
 class HtmlToMarkdownTests(unittest.TestCase):

@@ -42,6 +42,33 @@ enregistrer redémarre LightRAG, refusé tant qu'une indexation est en cours. La
 gateway relit le rôle OCR à chaque usage. Changer l'embedding d'un index non
 vide demande une confirmation : il faut alors réindexer tous les documents.
 
+### OCR
+
+Une règle : **la box garde ce que le modèle a lu en entier, ou échoue avec une
+raison lisible** (`gateway/convert.py`). Une page coupée par le modèle
+(`finish_reason: length`) est un échec, pas un texte ; une panne passagère (HTTP
+408, 429, 5xx, `finish_reason: error`, réseau) est retentée trois fois, page par
+page ; un refus du fournisseur remonte son message. Une page blanche d'un PDF est
+sautée ; une image ou un PDF sans aucun texte lu échoue.
+
+Mesuré sur la box le 2026-11-30, sur de vrais scans de Wikimedia dont Wikisource
+donne la transcription relue (une page par type, un seul passage) :
+
+| Modèle (OpenRouter) | Imprimé dense, 3 colonnes | Manuscrit | Photo de 12 et 21 Mo |
+|---|---|---|---|
+| `google/gemini-3.5-flash-lite` | 0,990 en 7 s | 0,981 en 3 s | lues en 19 et 17 s |
+| `anthropic/claude-haiku-5.5` | 0,991 en 10 s | 0,970 en 10 s | refusées (5 Mo au plus) |
+| `qwen/qwen3.8-flash` | 0,988 en 26 s | 0,936 en 27 s | lues en 205 et 159 s |
+| `deepseek/deepseek-v4.1-flash` | 0,992 en 18 s | 0,902 en 9 s | non mesuré |
+| `z-ai/glm-5.3-flash`, `openai/gpt-5.6-luna` | coupé à 4 000 jetons | 0,93 et 0,90 | non mesuré |
+
+Le chiffre est la ressemblance avec la transcription (1 = identique). Un manuscrit
+lu à 0,98 contient encore des mots faux mais plausibles (« ratures » pour
+« larmes ») : rien ne les signale. Coût relevé : moins d'un centime la page.
+Non couvert : un PDF qui mêle pages de texte et pages scannées (`parse_pdf`
+choisit pour le document entier), les photos HEIC, la réduction d'une image trop
+lourde pour le fournisseur.
+
 Les variables `OPENROUTER_API_KEY`, `LLM_MODEL`, `EMBEDDING_*` et `OCR_*` du
 `.env` ne servent plus que d'amorce : elles remplissent `runtime/settings.json`
 au premier démarrage de l'admin. Ensuite, c'est la page qui fait foi.

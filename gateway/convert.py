@@ -12,6 +12,7 @@ import json
 import re
 import subprocess
 import tempfile
+import time
 import urllib.error
 import urllib.request
 from dataclasses import dataclass
@@ -22,7 +23,10 @@ import config
 
 DOWNLOAD_TIMEOUT = 60
 OCR_TIMEOUT = 180
-OCR_MAX_TOKENS = 4000
+OCR_MAX_TOKENS = 16000
+OCR_ATTEMPTS = 3
+OCR_RETRY_WAITS = (5, 20)      # secondes avant le 2e puis le 3e essai
+OCR_RETRY_STATUS = frozenset({408, 429, 500, 502, 503, 504})
 OCR_DPI = 150
 MIN_TEXT_CHARS_PER_PAGE = 40
 USER_AGENT = "coeos-brain/1.0"
@@ -81,8 +85,109 @@ def pdf_page_count(path: Path) -> int:
     return int(match.group(1)) if match else 1
 
 
+def _provider_detail(raw: bytes) -> str:
+    """Message d erreur du fournisseur, sur une ligne, 200 caracteres au plus."""
+    try:
+        answer = json.loads(raw.decode("utf-8"))
+        error = answer.get("error") if isinstance(answer, dict) else None
+        if not isinstance(error, dict):
+            return ""
+        text = ""
+        metadata = error.get("metadata")
+        raw_text = metadata.get("raw") if isinstance(metadata, dict) else None
+        if isinstance(raw_text, str) and raw_text.strip():
+            text = raw_text
+            try:
+                inner = json.loads(raw_text)
+            except ValueError:
+                inner = None
+            if isinstance(inner, dict) and isinstance(inner.get("message"), str) \
+                    and inner["message"].strip():
+                text = inner["message"]
+        if not text.strip():
+            message = error.get("message")
+            text = message if isinstance(message, str) and message.strip() else ""
+        return " ".join(text.split())[:200]
+    except Exception:
+        return ""
+
+
+def _error_body(e: urllib.error.HTTPError) -> bytes:
+    """Corps d'une reponse HTTP en erreur ; vide si on ne peut pas le lire."""
+    try:
+        return e.read()
+    except (AttributeError, OSError, ValueError):
+        return b""
+
+
+def _error_code(value: object) -> int | None:
+    """Code d'erreur du fournisseur : entier, ou chaine de chiffres. Sinon None."""
+    if isinstance(value, bool):
+        return None
+    if isinstance(value, int):
+        return value
+    if isinstance(value, str) and re.fullmatch(r"[0-9]+", value):
+        return int(value)
+    return None
+
+
+def _ocr_once(request: urllib.request.Request) -> tuple[str | None, str]:
+    """Une tentative d'OCR.
+
+    Rend (texte, "") pour une reponse complete, (None, raison) quand la tentative
+    peut etre refaite. Leve ConversionError pour tout le reste.
+    """
+    try:
+        with urllib.request.urlopen(request, timeout=OCR_TIMEOUT) as response:
+            raw = response.read()
+    except urllib.error.HTTPError as e:
+        if e.code in OCR_RETRY_STATUS:
+            return None, f"OCR indisponible : HTTP {e.code}"
+        detail = _provider_detail(_error_body(e))
+        message = f"OCR refuse par le fournisseur (HTTP {e.code})"
+        raise ConversionError(f"{message} : {detail}" if detail else message) from e
+    except (urllib.error.URLError, TimeoutError, OSError) as e:
+        return None, f"OCR indisponible : {e}"
+    try:
+        answer = json.loads(raw.decode("utf-8"))
+    except ValueError as e:
+        raise ConversionError("reponse OCR illisible") from e
+    if not isinstance(answer, dict):
+        raise ConversionError("reponse OCR illisible")
+    choices = answer.get("choices")
+    choice = choices[0] if isinstance(choices, list) and choices else None
+    if not isinstance(choice, dict):
+        error = answer.get("error")
+        if not isinstance(error, dict):
+            raise ConversionError("reponse OCR illisible")
+        code = _error_code(error.get("code"))
+        if code in OCR_RETRY_STATUS:
+            return None, f"OCR indisponible : HTTP {code}"
+        detail = _provider_detail(raw)
+        raise ConversionError("OCR refuse par le fournisseur : " + (detail or "erreur sans message"))
+    finish = choice.get("finish_reason")
+    if finish == "length":
+        raise ConversionError("OCR : page trop dense, texte coupe par le modele ; choisir un autre modele d OCR")
+    if finish == "error":
+        return None, "OCR : le modele a renvoye une erreur"
+    message = choice.get("message")
+    if not isinstance(message, dict):
+        raise ConversionError("reponse OCR illisible")
+    content = message.get("content")
+    if content is None:   # page blanche : certains fournisseurs rendent null plutot que ""
+        content = ""
+    if not isinstance(content, str):
+        raise ConversionError("reponse OCR illisible")
+    return content.strip(), ""
+
+
 def ocr_image(path: Path) -> str:
-    """Texte d'une image via l'API vision configuree (config.ocr())."""
+    """Texte d'une image via l'API vision configuree (config.ocr()).
+
+    Rend le texte lu en entier, ou leve ConversionError avec une raison lisible.
+    Une panne passagere est retentee (OCR_ATTEMPTS essais) ; un refus du
+    fournisseur ou une reponse tronquee ne l'est pas.
+    """
     ocr = config.ocr()
     if not ocr["model"]:
         raise ConversionError("OCR non configure : choisir un modele d OCR dans l administration (Cles et modeles)")
@@ -105,17 +210,14 @@ def ocr_image(path: Path) -> str:
         headers=headers,
         method="POST",
     )
-    try:
-        with urllib.request.urlopen(request, timeout=OCR_TIMEOUT) as response:
-            raw = response.read()
-    except (urllib.error.URLError, TimeoutError) as e:
-        raise ConversionError(f"OCR indisponible : {e}") from e
-    try:
-        answer = json.loads(raw.decode("utf-8"))
-        content = answer["choices"][0]["message"]["content"]
-    except (ValueError, KeyError, IndexError, TypeError) as e:
-        raise ConversionError("reponse OCR illisible") from e
-    return (content or "").strip()
+    reason = ""
+    for attempt in range(OCR_ATTEMPTS):
+        if attempt:
+            time.sleep(OCR_RETRY_WAITS[attempt - 1])
+        text, reason = _ocr_once(request)
+        if text is not None:
+            return text
+    raise ConversionError(reason)
 
 
 def _page_number(path: Path) -> int:
@@ -129,8 +231,13 @@ def ocr_pdf(path: Path) -> str:
         prefix = str(Path(tmp) / "page")
         run_tool(["pdftoppm", "-png", "-r", str(OCR_DPI), str(path), prefix])
         pages = sorted(Path(tmp).glob("page-*.png"), key=_page_number)
-        parts = [f"## Page {_page_number(page)}\n\n{ocr_image(page)}"
-                 for page in pages]
+        parts = []
+        for page in pages:
+            text = ocr_image(page)
+            if text:
+                parts.append(f"## Page {_page_number(page)}\n\n{text}")
+    if not parts:
+        raise ConversionError("aucun texte lu dans ce PDF")
     return "\n\n".join(parts).strip()
 
 
@@ -170,6 +277,8 @@ def convert_file(path: Path) -> Converted:
         markdown = parse_pandoc(path)
     elif suffix in config.IMAGE_SUFFIXES:
         markdown = ocr_image(path)
+        if not markdown:
+            raise ConversionError("aucun texte lu dans cette image")
     elif suffix in config.TEXT_SUFFIXES:
         markdown = path.read_text(encoding="utf-8", errors="replace")
     elif suffix in config.HTML_SUFFIXES:
