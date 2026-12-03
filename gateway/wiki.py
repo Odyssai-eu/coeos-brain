@@ -19,6 +19,14 @@ a leur place et a leur forme :
   il perdait sa premiere ligne `---` une fois sur deux ;
 - la langue est la derniere chose dite : placee plus haut, un journal en francais
   donnait des articles en anglais.
+
+Ajout du 2026-12-03, mesure avec gemini-3.5-flash-lite (modele de la box depuis le
+2026-11-30) : un sujet est ce dont parle une connaissance, pas le dossier ou elle
+est apparue. Sans cette definition, le modele rangeait les regles sous le nom du
+dossier (« Dossier Martin ») ; avec elle mais sans « path that starts with
+concepts/ », il inventait un repertoire cases/ et le bloc etait refuse. Mesure
+sur deux journaux, deux passages chacun : regles par sujet, faits propres a un
+dossier dans l article du dossier, aucun refus ; un passage qwen3-30b reste valide.
 """
 from __future__ import annotations
 
@@ -108,6 +116,13 @@ Task. For each decision, lesson, gotcha or durable fact of the log:
   write again an article that exists;
 - otherwise write a new article.
 One article per topic: several entries about the same topic give ONE article.
+A topic is what a piece of knowledge is about, not the case, client, project or
+meeting where it came up. A rule, method or lesson that would hold in another
+case gets its own article, named after the rule itself, and unrelated rules get
+separate articles even when one entry states them together. Only what belongs to
+a single case (its state, its deadlines, its people, its pending tasks) goes in
+an article named after that case. Every article, whatever it is about, has a
+path that starts with concepts/.
 Routine work, greetings and entries with nothing durable get no article.
 
 The log is the only source.
