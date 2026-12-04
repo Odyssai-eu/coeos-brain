@@ -6,16 +6,22 @@ embedder local (bge-m3). Un compose = un user.
 
 ## Démarrage
 
-Prérequis : une machine Linux avec Docker Engine + plugin compose, et une clé
-API OpenRouter (LLM d'extraction et de requête LightRAG).
+Prérequis : une machine Linux avec Docker Engine + plugin compose et git. Les
+fournisseurs de modèles se règlent ensuite dans la page d'administration.
 
 ```bash
 git clone ssh://git@<forge>/sophie/coeos-brain.git
 cd coeos-brain
-cp .env.example .env        # renseigner OPENROUTER_API_KEY et BRAIN_HOST
-docker compose up -d --build
-./scripts/setup.sh          # compte Forgejo + dépôt vault (idempotent)
+cp .env.example .env        # renseigner BRAIN_HOST, BRAIN_USER et VAULT_DIR
+./scripts/setup.sh          # démarre la box, crée forge, dépôt et vault (rejouable)
 ```
+
+`setup.sh` fait tout ce que compose ne fait pas : il crée le dossier du vault
+**avant** le premier démarrage (sinon Docker le crée au nom de root), démarre
+les services s'ils ne tournent pas, crée le compte Forgejo et le dépôt, puis le
+vault par `scripts/init-vault.sh` : un clone du dépôt de la forge, avec un
+premier commit si elle est vide. Sans ce premier commit la gateway ne peut rien
+envoyer. Sur une box qui tourne, il ne redémarre rien.
 
 Ensuite : ouvrir `http://<BRAIN_HOST>:8080` (admin de la box — token dans
 `.admin-token`), `http://<BRAIN_HOST>:8767` (LightRAG) et
@@ -402,7 +408,7 @@ docker exec brain-admin python /app/update.py check
 | Variable | Défaut | Rôle |
 |---|---|---|
 | `BRAIN_HOST` | (obligatoire) | nom mDNS de la box, `<hostname>.local` (URLs de Forgejo). Pas d'IP : elle change avec le DHCP |
-| `OPENROUTER_API_KEY` | (obligatoire) | clé LLM OpenRouter |
+| `OPENROUTER_API_KEY` | (vide) | amorce du fournisseur OpenRouter au premier démarrage ; peut rester vide, les clés se règlent dans l'administration |
 | `LLM_MODEL` | `openai/gpt-4o-mini` | LLM extraction + requête LightRAG |
 | `BRAIN_USER` / `BRAIN_PASSWORD` | `thierry` / aléatoire | compte admin Forgejo créé par `setup.sh` |
 | `VAULT_REPO` | `shared-memory` | nom du dépôt vault sur la forge |
