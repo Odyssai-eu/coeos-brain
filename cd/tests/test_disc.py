@@ -3,6 +3,7 @@ import struct
 import sys
 import unittest
 from pathlib import Path
+from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
@@ -185,12 +186,68 @@ class PlanTest(unittest.TestCase):
         self.assertEqual((p["first"], p["last"], p["skip"], p["take"]), (2, 2, 2351, 1))
 
 
-class ReaderArgsTest(unittest.TestCase):
-    def test_args(self):
-        self.assertEqual(
-            disc.reader_args(3, 10, 11),
-            ["cdparanoia", "-q", "-r", "-d", "/dev/sr0", "3[.10]-3[.11]", "-"],
-        )
+def absolute_sound(lba, count):
+    """Son attendu des secteurs lba..lba+count-1, indexé par octet absolu."""
+    return bytes(p % 251 for p in range(lba * disc.SECTOR, (lba + count) * disc.SECTOR))
+
+
+class ReadSectorsTest(unittest.TestCase):
+    """disc.read_sectors sans vrai lecteur : os.open et os.close sont remplacés."""
+
+    def setUp(self):
+        self.reads = []
+        self.fake_open = mock.patch.object(disc.os, "open", return_value=7)
+        self.fake_close = mock.patch.object(disc.os, "close")
+        self.open = self.fake_open.start()
+        self.close = self.fake_close.start()
+        self.addCleanup(self.fake_open.stop)
+        self.addCleanup(self.fake_close.stop)
+
+    def read(self, fd, lba, n):
+        self.reads.append((fd, lba, n))
+        return absolute_sound(lba, n)
+
+    def test_decoupe_par_paquets_de_75_et_concatene(self):
+        out = disc.read_sectors(1000, 160, read=self.read)
+        self.assertEqual(self.reads, [(7, 1000, 75), (7, 1075, 75), (7, 1150, 10)])
+        self.assertEqual(out, absolute_sound(1000, 160))
+        self.assertEqual(len(out), 160 * disc.SECTOR)
+        self.close.assert_called_once_with(7)
+
+    def test_zero_secteur(self):
+        out = disc.read_sectors(5, 0, read=self.read)
+        self.assertEqual(out, b"")
+        self.assertEqual(self.reads, [])
+
+    def test_erreur_de_lecture_devient_discerror_et_ferme(self):
+        def broken(fd, lba, n):
+            raise OSError("E/S")
+
+        with self.assertRaises(disc.DiscError):
+            disc.read_sectors(5, 10, read=broken)
+        self.close.assert_called_once_with(7)
+
+    def test_erreur_d_ouverture_devient_discerror(self):
+        self.open.side_effect = OSError("absent")
+        with self.assertRaises(disc.DiscError):
+            disc.read_sectors(5, 10, read=self.read)
+        self.assertEqual(self.reads, [])
+        self.close.assert_not_called()
+
+
+class ReadAudioTest(unittest.TestCase):
+    def test_appel_ioctl_cdromreadaudio(self):
+        with mock.patch.object(disc.fcntl, "ioctl", return_value=0) as ioctl:
+            out = disc.read_audio(7, 1234, 3)
+        self.assertEqual(ioctl.call_count, 1)
+        fd, request, arg = ioctl.call_args.args
+        self.assertEqual(fd, 7)
+        self.assertEqual(request, disc.CDROMREADAUDIO)
+        self.assertEqual(len(arg), 24)
+        lba, fmt, count, addr = struct.unpack("iBiP", arg)
+        self.assertEqual((lba, fmt, count), (1234, disc.CDROM_LBA, 3))
+        self.assertNotEqual(addr, 0)
+        self.assertEqual(len(out), 3 * disc.SECTOR)
 
 
 if __name__ == "__main__":

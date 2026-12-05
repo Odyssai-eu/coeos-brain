@@ -1,8 +1,10 @@
 """Lecteur de CD : sommaire, lecture, éjection.
 
 Deux sorties du son. Le navigateur : chaque piste part en WAV (en-tête + PCM
-brut) vers la balise audio, avec les requêtes Range. La box : le serveur joue
-le disque sur sa carte son (module player), la page n'est qu'une télécommande.
+brut) vers la balise audio, avec les requêtes Range. Le disque se lit comme un
+fichier, secteur par secteur : plusieurs plages se servent en même temps (Safari
+demande le fichier entier et sa fin à la fois). La box : le serveur joue le
+disque sur sa carte son (module player), la page n'est qu'une télécommande.
 """
 import asyncio
 import math
@@ -16,44 +18,31 @@ import disc
 import player
 
 STATIC_DIR = Path(__file__).resolve().parent / "static"
-CHUNK = 65536
+BATCH = disc.MAX_FRAMES       # secteurs par lecture : une seconde de son
 
 app = FastAPI(title="Lecteur de CD")
 
-# État du module : un seul lecteur à la fois sur le disque.
+# État du module. Le disque va au navigateur ou à la box, jamais aux deux.
 _toc: dict | None = None      # dernier sommaire lu
-_reader = None                # processus cdparanoia en cours (sortie navigateur)
-_lock = asyncio.Lock()        # protège l'arrêt puis le lancement d'un lecteur
+_lock = asyncio.Lock()        # protège le passage du disque d'une sortie à l'autre
+_disc_lock = asyncio.Lock()   # une lecture de secteurs à la fois, chacun son tour
+_epoch = 0                    # avance quand le disque part à la box ou sort du lecteur
+_streams = 0                  # envois de piste en cours vers des navigateurs
 _player = player.Player()     # sortie box : le disque joue sur la carte son
 
 if STATIC_DIR.is_dir():
     app.mount("/static", StaticFiles(directory=STATIC_DIR), name="static")
 
 
-async def spawn_reader(args: list[str]):
-    """Lance cdparanoia et rend le processus. Couture remplacée par les tests."""
-    return await asyncio.create_subprocess_exec(
-        *args,
-        stdout=asyncio.subprocess.PIPE,
-        stderr=asyncio.subprocess.DEVNULL,
-    )
+async def read_sectors(lba: int, count: int) -> bytes:
+    """Lit des secteurs du disque sans bloquer le serveur. Couture pour les tests."""
+    return await asyncio.to_thread(disc.read_sectors, lba, count)
 
 
-async def stop_reader() -> None:
-    """Arrête le lecteur en cours, s'il tourne encore."""
-    global _reader
-    proc = _reader
-    _reader = None
-    if proc is not None and proc.returncode is None:
-        try:
-            proc.kill()
-        except ProcessLookupError:
-            pass
-        await proc.wait()
-
-
-def _reader_running() -> bool:
-    return _reader is not None and _reader.returncode is None
+def release_disc() -> None:
+    """Le disque quitte le navigateur : les envois de piste en cours s'arrêtent."""
+    global _epoch
+    _epoch += 1
 
 
 def _public(toc: dict) -> dict:
@@ -67,45 +56,39 @@ def _public(toc: dict) -> dict:
     }
 
 
-async def _stream(number: int, p: dict):
+async def _stream(track: dict, p: dict):
     """Envoie l'en-tête puis le son lu sur le disque, en jetant le superflu."""
-    global _reader
-    proc = None
+    global _streams
+    if p["head"]:
+        yield p["head"]
+    if p["first"] is None:
+        return
+    async with _lock:
+        await _player.stop()
+        epoch = _epoch
+    _streams += 1
     try:
-        if p["head"]:
-            yield p["head"]
-        if p["first"] is not None:
-            async with _lock:
-                await _player.stop()
-                await stop_reader()
-                proc = await spawn_reader(disc.reader_args(number, p["first"], p["last"]))
-                _reader = proc
-            skip, left = p["skip"], p["take"]
-            while left > 0:
-                chunk = await proc.stdout.read(CHUNK)
-                if not chunk:
-                    break
-                if skip:
-                    cut = min(skip, len(chunk))
-                    chunk = chunk[cut:]
-                    skip -= cut
-                    if not chunk:
-                        continue
-                chunk = chunk[:left]
-                left -= len(chunk)
+        lba = track["begin"] + p["first"]
+        last = track["begin"] + p["last"]
+        skip, left = p["skip"], p["take"]
+        while left > 0 and lba <= last:
+            count = min(BATCH, last - lba + 1)
+            async with _disc_lock:
+                if epoch != _epoch:
+                    return
+                try:
+                    data = await read_sectors(lba, count)
+                except disc.DiscError:
+                    return
+            lba += count
+            chunk = data[skip:skip + left]
+            skip = 0
+            left -= len(chunk)
+            if chunk:
                 yield chunk
     finally:
         # Exécuté aussi quand le navigateur coupe la connexion.
-        # Rien d'utile après un await : la tâche peut déjà être annulée.
-        if proc is not None:
-            if _reader is proc:
-                _reader = None
-            if proc.returncode is None:
-                try:
-                    proc.kill()
-                except ProcessLookupError:
-                    pass
-                await proc.wait()
+        _streams -= 1
 
 
 def box_output_available() -> bool:
@@ -157,7 +140,7 @@ async def ping():
 async def get_disc():
     global _toc
     # Pas de relecture pendant que la box joue ou est en pause.
-    busy = _reader_running() or _player.state != "stopped"
+    busy = _streams > 0 or _player.state != "stopped"
     if _toc is None or not busy:
         _toc = await asyncio.to_thread(disc.toc)
     return _public(_toc)
@@ -192,7 +175,7 @@ async def get_track(disc_id: str, number: int, request: Request):
         status = 206
         headers["Content-Range"] = f"bytes {start}-{end}/{size}"
     return StreamingResponse(
-        _stream(number, disc.plan(track, start, end)),
+        _stream(track, disc.plan(track, start, end)),
         status_code=status,
         media_type="audio/wav",
         headers=headers,
@@ -228,7 +211,7 @@ async def player_play(request: Request):
     if not any(t["number"] == number for t in tracks):
         raise HTTPException(status_code=404, detail="piste inconnue")
     async with _lock:
-        await stop_reader()
+        release_disc()
         try:
             await asyncio.to_thread(player.ensure_audible)
         except player.PlayerError:
@@ -250,7 +233,7 @@ async def player_pause():
 @app.post("/api/player/resume")
 async def player_resume():
     async with _lock:
-        await stop_reader()
+        release_disc()
         try:
             await _player.resume(_pistes())
         except player.PlayerError as exc:
@@ -283,7 +266,7 @@ async def eject():
     global _toc
     async with _lock:
         await _player.stop()
-        await stop_reader()
+        release_disc()
     try:
         await asyncio.to_thread(disc.eject)
     except disc.DiscError as exc:

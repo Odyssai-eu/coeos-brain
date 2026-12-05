@@ -1,6 +1,5 @@
 import asyncio
 import copy
-import re
 import sys
 import unittest
 from pathlib import Path
@@ -25,68 +24,93 @@ FAKE_TOC = {
     "seconds": 0.07,
 }
 TRACK1_SIZE = 44 + 3 * SECTOR  # 7100
-SPEC = re.compile(r"(\d+)\[\.(\d+)\]-(\d+)\[\.(\d+)\]")
+TRACK2_SIZE = 44 + 2 * SECTOR  # 4748
 
-SPAWNED = []
-PROCS = []
+READS = []  # appels (lba, count) reçus par la couture de lecture
 
 
 def sound(start, stop):
-    """Octets du son de la piste aux positions start..stop-1 (valeur p % 251)."""
+    """Octets du son aux positions ABSOLUES start..stop-1 du disque (valeur p % 251)."""
     return bytes(p % 251 for p in range(start, stop))
 
 
-class FakeStdout:
-    def __init__(self, data):
-        self._data = data
-        self._pos = 0
-
-    async def read(self, n):
-        chunk = self._data[self._pos:self._pos + n]
-        self._pos += len(chunk)
-        return chunk
-
-
-class FakeProc:
-    def __init__(self, args):
-        self.args = args
-        self.returncode = None
-        spec = next(a for a in args if SPEC.fullmatch(a))
-        _, first, _, last = (int(x) for x in SPEC.fullmatch(spec).groups())
-        self.stdout = FakeStdout(sound(first * SECTOR, (last + 1) * SECTOR))
-
-    def kill(self):
-        self.returncode = -9
-
-    async def wait(self):
-        return self.returncode
-
-
-async def fake_spawn(args):
-    SPAWNED.append(list(args))
-    proc = FakeProc(args)
-    PROCS.append(proc)
-    return proc
+async def fake_read_sectors(lba, count):
+    """Couture de app.read_sectors : son déterministe, indexé par secteur absolu."""
+    READS.append((lba, count))
+    await asyncio.sleep(0)  # rend la main : les envois concurrents se croisent
+    return sound(lba * SECTOR, (lba + count) * SECTOR)
 
 
 def fake_toc():
     return copy.deepcopy(FAKE_TOC)
 
 
+def long_track(number, begin, sectors):
+    return {"number": number, "sectors": sectors, "begin": begin,
+            "seconds": round(sectors / 75, 2)}
+
+
+async def collect(gen):
+    """Rassemble tous les morceaux d'un envoi de piste."""
+    return b"".join([chunk async for chunk in gen])
+
+
+class FakePlayer:
+    """Remplace app._player : note les appels, ne joue rien."""
+
+    def __init__(self):
+        self.calls = []
+        self.state = "stopped"
+        self.error = None
+
+    async def play(self, tracks, number, seconds=0.0):
+        self.calls.append(("play", number, seconds))
+        self.state = "playing"
+
+    async def pause(self):
+        self.calls.append(("pause",))
+        self.state = "paused"
+
+    async def resume(self, tracks):
+        self.calls.append(("resume",))
+        self.state = "playing"
+
+    async def stop(self):
+        self.calls.append(("stop",))
+        self.state = "stopped"
+
+    def status(self, tracks):
+        return {"state": self.state, "track": None, "seconds": 0,
+                "duration": 0, "error": self.error}
+
+
 class AppTest(unittest.TestCase):
     def setUp(self):
         app._toc = None
-        app._reader = None
-        SPAWNED.clear()
-        PROCS.clear()
+        self.saved_state = (app._epoch, app._streams)
+        app._epoch = 0
+        app._streams = 0
+        self.addCleanup(self.restore_state)
+        READS.clear()
+        self.fake = FakePlayer()
+        self.toc_calls = 0
+
+        def toc():
+            self.toc_calls += 1
+            return fake_toc()
+
         for target, name, new in (
-            (disc, "toc", fake_toc),
-            (app, "spawn_reader", fake_spawn),
+            (app, "_player", self.fake),
+            (app, "read_sectors", fake_read_sectors),
+            (disc, "toc", toc),
         ):
             patcher = mock.patch.object(target, name, new=new)
             patcher.start()
             self.addCleanup(patcher.stop)
         self.client = TestClient(app.app)
+
+    def restore_state(self):
+        app._epoch, app._streams = self.saved_state
 
     def patch_eject(self, new):
         patcher = mock.patch.object(disc, "eject", new=new)
@@ -114,10 +138,10 @@ class AppTest(unittest.TestCase):
         self.assertNotIn("content-range", r.headers)
         expected = disc.wav_header(3 * SECTOR) + sound(0, 3 * SECTOR)
         self.assertEqual(r.content, expected)
-        self.assertEqual(len(SPAWNED), 1)
-        # Le lecteur est arrêté à la fin de la réponse.
-        self.assertIsNone(app._reader)
-        self.assertEqual(PROCS[0].returncode, -9)
+        self.assertEqual(READS, [(0, 3)])
+        # Le lecteur box est arrêté avant l'envoi, et l'envoi est terminé.
+        self.assertIn(("stop",), self.fake.calls)
+        self.assertEqual(app._streams, 0)
 
     def test_range_header_only(self):
         r = self.client.get("/api/track/deadbeef/1.wav", headers={"Range": "bytes=0-43"})
@@ -125,7 +149,7 @@ class AppTest(unittest.TestCase):
         self.assertEqual(r.headers["content-range"], f"bytes 0-43/{TRACK1_SIZE}")
         self.assertEqual(r.headers["content-length"], "44")
         self.assertEqual(r.content, disc.wav_header(3 * SECTOR))
-        self.assertEqual(SPAWNED, [])
+        self.assertEqual(READS, [])
 
     def test_range_mid_sector(self):
         start, end = 44 + 1000, 44 + 2852
@@ -135,8 +159,90 @@ class AppTest(unittest.TestCase):
         self.assertEqual(r.headers["content-range"], f"bytes {start}-{end}/{TRACK1_SIZE}")
         self.assertEqual(r.headers["content-length"], str(end - start + 1))
         self.assertEqual(r.content, sound(1000, 2853))
-        self.assertEqual(SPAWNED, [["cdparanoia", "-q", "-r", "-d", "/dev/sr0",
-                                    "1[.0]-1[.1]", "-"]])
+        self.assertEqual(READS, [(0, 2)])
+
+    def test_plage_de_la_piste_2_lit_les_secteurs_absolus(self):
+        # Piste 2 : commence au secteur 3. Octets 2406..2455 du WAV = son
+        # du secteur absolu 4, décalage 10, 50 octets.
+        start = 44 + SECTOR + 10
+        end = start + 49
+        r = self.client.get("/api/track/deadbeef/2.wav",
+                            headers={"Range": f"bytes={start}-{end}"})
+        self.assertEqual(r.status_code, 206)
+        self.assertEqual(r.headers["content-range"], f"bytes {start}-{end}/{TRACK2_SIZE}")
+        self.assertEqual(r.headers["content-length"], "50")
+        self.assertEqual(READS, [(4, 1)])
+        self.assertEqual(r.content, sound(4 * SECTOR + 10, 4 * SECTOR + 60))
+
+    def test_piste_longue_lue_par_paquets_de_75(self):
+        track = long_track(number=1, begin=10, sectors=160)
+        app._toc = {"present": True, "id": "longue", "tracks": [track],
+                    "seconds": round(160 / 75, 2)}
+        r = self.client.get("/api/track/longue/1.wav")
+        self.assertEqual(r.status_code, 200)
+        self.assertEqual(READS, [(10, 75), (85, 75), (160, 10)])
+        self.assertEqual(r.content,
+                         disc.wav_header(160 * SECTOR) + sound(10 * SECTOR, 170 * SECTOR))
+
+    def test_deux_plages_en_meme_temps(self):
+        # Deux envois de la même piste en même temps : aucun ne tronque l'autre.
+        track = long_track(number=3, begin=10, sectors=160)
+        size = disc.track_size(track)
+        whole = disc.plan(track, 0, size - 1)
+        tail = disc.plan(track, size - 500, size - 1)
+
+        async def both():
+            return await asyncio.gather(
+                collect(app._stream(track, whole)),
+                collect(app._stream(track, tail)),
+            )
+
+        full_body, tail_body = asyncio.run(both())
+        self.assertEqual(full_body,
+                         disc.wav_header(160 * SECTOR) + sound(10 * SECTOR, 170 * SECTOR))
+        self.assertEqual(tail_body, sound(170 * SECTOR - 500, 170 * SECTOR))
+        self.assertEqual(app._streams, 0)
+
+    def test_release_disc_arrete_un_envoi_en_cours(self):
+        track = long_track(number=3, begin=10, sectors=160)
+        size = disc.track_size(track)
+        p = disc.plan(track, disc.HEADER, size - 1)  # son seul, sans en-tête
+
+        async def scenario():
+            gen = app._stream(track, p)
+            first = await gen.__anext__()
+            app.release_disc()
+            rest = [chunk async for chunk in gen]
+            return first, rest
+
+        first, rest = asyncio.run(scenario())
+        self.assertEqual(first, sound(10 * SECTOR, 85 * SECTOR))
+        self.assertEqual(rest, [])
+        self.assertEqual(READS, [(10, 75)])
+        self.assertEqual(app._streams, 0)
+
+    def test_erreur_de_lecture_termine_l_envoi(self):
+        track = FAKE_TOC["tracks"][0]
+        p = disc.plan(track, 0, disc.track_size(track) - 1)
+
+        async def boom(lba, count):
+            raise disc.DiscError("Le disque ne se lit pas : test")
+
+        async def scenario():
+            with mock.patch.object(app, "read_sectors", new=boom):
+                return await collect(app._stream(track, p))
+
+        body = asyncio.run(scenario())
+        # L'en-tête part, le son ne part pas, et rien ne remonte en exception.
+        self.assertEqual(body, disc.wav_header(3 * SECTOR))
+        self.assertEqual(app._streams, 0)
+
+    def test_disque_pas_relu_pendant_un_envoi(self):
+        app._streams = 1
+        app._toc = fake_toc()
+        r = self.client.get("/api/disc")
+        self.assertEqual(r.status_code, 200)
+        self.assertEqual(self.toc_calls, 0)
 
     def test_range_out_of_file_416(self):
         r = self.client.get("/api/track/deadbeef/1.wav",
@@ -179,49 +285,15 @@ class AppTest(unittest.TestCase):
         self.assertEqual(r.status_code, 200)
         self.assertIn("Lecteur de CD", r.text)
 
-    def test_stop_reader_kills_previous(self):
-        proc = FakeProc(["cdparanoia", "-q", "-r", "-d", "/dev/sr0", "1[.0]-1[.0]", "-"])
-        app._reader = proc
-        asyncio.run(app.stop_reader())
-        self.assertEqual(proc.returncode, -9)
-        self.assertIsNone(app._reader)
-
-
-class FakePlayer:
-    """Remplace app._player : note les appels, ne joue rien."""
-
-    def __init__(self):
-        self.calls = []
-        self.state = "stopped"
-        self.error = None
-
-    async def play(self, tracks, number, seconds=0.0):
-        self.calls.append(("play", number, seconds))
-        self.state = "playing"
-
-    async def pause(self):
-        self.calls.append(("pause",))
-        self.state = "paused"
-
-    async def resume(self, tracks):
-        self.calls.append(("resume",))
-        self.state = "playing"
-
-    async def stop(self):
-        self.calls.append(("stop",))
-        self.state = "stopped"
-
-    def status(self, tracks):
-        return {"state": self.state, "track": None, "seconds": 0,
-                "duration": 0, "error": self.error}
-
 
 class PlayerApiTest(unittest.TestCase):
     def setUp(self):
         app._toc = None
-        app._reader = None
-        SPAWNED.clear()
-        PROCS.clear()
+        self.saved_state = (app._epoch, app._streams)
+        app._epoch = 0
+        app._streams = 0
+        self.addCleanup(self.restore_state)
+        READS.clear()
         self.fake = FakePlayer()
         self.toc_calls = 0
         self.disc_present = True
@@ -253,7 +325,7 @@ class PlayerApiTest(unittest.TestCase):
 
         patches = [
             mock.patch.object(app, "_player", new=self.fake),
-            mock.patch.object(app, "spawn_reader", new=fake_spawn),
+            mock.patch.object(app, "read_sectors", new=fake_read_sectors),
             mock.patch.object(app, "box_output_available", new=lambda: self.box_sound),
             mock.patch.object(disc, "toc", new=toc),
             mock.patch.object(disc, "eject", new=lambda: self.eject_calls.append(1)),
@@ -265,6 +337,9 @@ class PlayerApiTest(unittest.TestCase):
             patcher.start()
             self.addCleanup(patcher.stop)
         self.client = TestClient(app.app)
+
+    def restore_state(self):
+        app._epoch, app._streams = self.saved_state
 
     def test_outputs_avec_carte_son(self):
         r = self.client.get("/api/outputs")
@@ -279,16 +354,18 @@ class PlayerApiTest(unittest.TestCase):
         r = self.client.get("/api/outputs")
         self.assertEqual(r.json()["outputs"], [{"id": "browser", "name": "Cet appareil"}])
 
-    def test_play_lance_la_box_et_arrete_le_navigateur(self):
-        app._reader = FakeProc(["cdparanoia", "-q", "-r", "-d", "/dev/sr0", "1[.0]-1[.0]", "-"])
-        proc = app._reader
+    def test_play_lance_la_box(self):
         r = self.client.post("/api/player/play", json={"track": 2, "seconds": 3.5})
         self.assertEqual(r.status_code, 200)
         self.assertEqual(self.fake.calls, [("play", 2, 3.5)])
         self.assertIn(("ensure",), self.volume_calls)
-        self.assertEqual(proc.returncode, -9)
-        self.assertIsNone(app._reader)
         self.assertEqual(r.json()["state"], "playing")
+
+    def test_play_box_arrete_les_envois_navigateur(self):
+        before = app._epoch
+        r = self.client.post("/api/player/play", json={"track": 2})
+        self.assertEqual(r.status_code, 200)
+        self.assertEqual(app._epoch, before + 1)
 
     def test_play_sans_disque_409(self):
         self.disc_present = False
@@ -363,6 +440,12 @@ class PlayerApiTest(unittest.TestCase):
         self.assertEqual(r.status_code, 200)
         self.assertIn(("stop",), self.fake.calls)
         self.assertEqual(self.eject_calls, [1])
+
+    def test_eject_arrete_les_envois_navigateur(self):
+        before = app._epoch
+        r = self.client.post("/api/eject")
+        self.assertEqual(r.status_code, 200)
+        self.assertEqual(app._epoch, before + 1)
 
 
 if __name__ == "__main__":

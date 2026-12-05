@@ -412,7 +412,7 @@ player.addEventListener('ended', () => {
 });
 player.addEventListener('error', () => {
   if (!player.getAttribute('src')) return;
-  showMsg('La lecture a échoué. Vérifier le disque, puis relire le disque.');
+  showMsg('La lecture a échoué. Essayer « Relire le disque » ; sinon « Éjecter », puis remettre le disque. Les deux boutons sont en haut de la page.');
 });
 
 loadOutputs();

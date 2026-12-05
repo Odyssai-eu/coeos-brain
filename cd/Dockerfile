@@ -1,7 +1,7 @@
 # Lecteur de CD audio de la box : module éteint par défaut (profil compose "cd").
-# cdparanoia lit le disque secteur par secteur ; rien n'est encodé, le son du
-# disque part tel quel vers le navigateur (WAV) ou vers la carte son de la box
-# (aplay et amixer, du paquet alsa-utils).
+# Rien n'est encodé : le son du disque part tel quel vers le navigateur (WAV, les
+# secteurs sont lus par le noyau) ou vers la carte son de la box (cdparanoia,
+# puis aplay et amixer du paquet alsa-utils). cdparanoia lit aussi le sommaire.
 FROM python:3.11-slim-bookworm
 
 RUN apt-get update \

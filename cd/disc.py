@@ -1,9 +1,12 @@
 """Lecture du disque audio : sommaire, plages d'octets, éjection.
 
-Le son n'est jamais encodé : cdparanoia lit le disque secteur par secteur et
-chaque piste est servie comme un WAV dont un octet correspond à un endroit du
-disque.
+Le son n'est jamais encodé : chaque piste est servie comme un WAV dont un
+octet correspond à un endroit du disque. Le noyau lit n'importe quel secteur à
+la demande (read_sectors), comme dans un fichier : plusieurs plages d'une même
+piste se servent en même temps. cdparanoia lit le sommaire, et joue le disque
+pour la sortie box (module player).
 """
+import ctypes
 import fcntl
 import hashlib
 import os
@@ -19,6 +22,9 @@ CDROM_LOCKDOOR = 0x5329
 CDROMEJECT = 0x5309
 CDROM_DRIVE_STATUS = 0x5326
 CDS_DISC_OK = 4
+CDROMREADAUDIO = 0x530E
+CDROM_LBA = 0x01
+MAX_FRAMES = 75      # secteurs par appel : le plafond du noyau, une seconde de son
 
 _TRACK_LINE = re.compile(r"^\s*(\d+)\.\s+(\d+)\s+\[[\d:.]+\]\s+(\d+)\s+\[")
 _RANGE = re.compile(r"bytes=([0-9]*)-([0-9]*)", re.IGNORECASE)
@@ -183,12 +189,36 @@ def plan(track: dict, start: int, end: int) -> dict:
     }
 
 
-def reader_args(number: int, first: int, last: int) -> list[str]:
-    """Commande cdparanoia qui envoie les secteurs first..last de la piste."""
-    return [
-        "cdparanoia", "-q", "-r", "-d", DEVICE,
-        f"{number}[.{first}]-{number}[.{last}]", "-",
-    ]
+def read_audio(fd: int, lba: int, count: int) -> bytes:
+    """Un appel au noyau : le son brut de `count` secteurs à partir de `lba`."""
+    buf = ctypes.create_string_buffer(count * SECTOR)
+    # struct cdrom_read_audio : adresse, format d'adresse, nombre, tampon.
+    arg = struct.pack("iBiP", lba, CDROM_LBA, count, ctypes.addressof(buf))
+    fcntl.ioctl(fd, CDROMREADAUDIO, arg)
+    return buf.raw
+
+
+def read_sectors(lba: int, count: int, read=read_audio) -> bytes:
+    """Son brut des secteurs lba..lba+count-1 du disque, 2352 octets chacun.
+
+    L'ouverture non bloquante ne ravale pas un disque éjecté (voir disc_ready).
+    """
+    try:
+        fd = os.open(DEVICE, os.O_RDONLY | os.O_NONBLOCK)
+    except OSError as exc:
+        raise DiscError("Le lecteur ne répond pas : " + str(exc)) from exc
+    out = bytearray()
+    try:
+        while count > 0:
+            n = min(count, MAX_FRAMES)
+            out += read(fd, lba, n)
+            lba += n
+            count -= n
+    except OSError as exc:
+        raise DiscError("Le disque ne se lit pas : " + str(exc)) from exc
+    finally:
+        os.close(fd)
+    return bytes(out)
 
 
 def eject() -> None:
