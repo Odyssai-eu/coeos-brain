@@ -9,6 +9,7 @@ Les titres et la pochette viennent de MusicBrainz (module meta), une fois par
 disque ; sans internet, les pistes restent numérotées.
 """
 import asyncio
+import logging
 import math
 from pathlib import Path
 
@@ -24,6 +25,7 @@ STATIC_DIR = Path(__file__).resolve().parent / "static"
 BATCH = disc.MAX_FRAMES       # secteurs par lecture : une seconde de son
 
 app = FastAPI(title="Lecteur de CD")
+log = logging.getLogger("uvicorn.error")
 
 # État du module. Le disque va au navigateur ou à la box, jamais aux deux.
 _toc: dict | None = None      # dernier sommaire lu
@@ -190,7 +192,8 @@ async def get_disc_info():
         if _info is None or _info["id"] != toc["id"]:
             try:
                 found = await lookup(toc["tracks"])
-            except meta.MetaError:
+            except meta.MetaError as exc:
+                log.warning("titres du disque %s introuvables pour l'instant : %s", toc["id"], exc)
                 return _public_info(toc["id"], None, "offline")
             _info = {**found, "id": toc["id"]}
         info = _info

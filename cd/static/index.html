@@ -206,6 +206,7 @@ button.track.on .name, button.track.on .num { color:var(--accent); font-weight:6
 const $ = s => document.querySelector(s);
 const POLL_MS = 5000;      // attente d'un disque
 const FOLLOW_MS = 1000;    // suivi de la lecture sur la box
+const INFO_RETRY_MS = 20000;  // nouvelle recherche des titres quand la box ne joint pas internet
 const RESTART_S = 3;       // « Précédent » après ce délai : retour au début de la piste
 const OUTPUT_KEY = 'cd-output';
 const OUTPUT_NAMES = {browser: 'Cet appareil', box: 'La box'};
@@ -220,6 +221,7 @@ let BOX = null;           // dernier état reçu de /api/player (sortie box, vol
 let REPEAT = 'off';       // 'off', 'disc' ou 'track' : réglage gardé par la box
 let STARTING = false;     // une lecture est demandée, le son n'est pas encore là
 let pollTimer = null;
+let infoTimer = null;
 let followTimer = null;
 let followGen = 0;        // change à chaque arrêt du suivi : une boucle périmée s'arrête
 let boxSeq = 0;           // change à chaque ordre donné à la box : une réponse plus vieille est jetée
@@ -286,6 +288,7 @@ function applyDisc(d){
     silence();
     CUR = -1;
     INFO = null;
+    clearTimeout(infoTimer);
     if (d.present) loadInfo(d.id);
   }
   render();
@@ -300,6 +303,9 @@ async function loadInfo(id){
     info = {id: id, found: false, reason: 'offline', titles: []};
   }
   if (!present() || DISC.id !== id || info.id !== id) return;
+  // Une panne passagère ne doit pas laisser le disque sans titres : on réessaie.
+  if (info.reason === 'offline') infoTimer = setTimeout(() => loadInfo(id), INFO_RETRY_MS);
+  if (INFO && INFO.reason === 'offline' && info.reason === 'offline') return;
   INFO = info;
   render();
 }
@@ -345,7 +351,7 @@ function renderNow(){
     sub = [artist, INFO && INFO.found && INFO.year, fmt(DISC.seconds)].filter(Boolean).join(' · ');
   }
   $('#d-title').textContent = title;
-  $('#d-sub').textContent = sub || ' ';
+  $('#d-sub').textContent = sub || '\u00a0';
 
   const seek = $('#seek');
   seek.disabled = !active;
@@ -427,7 +433,7 @@ function render(){
     let text = '';
     if (!INFO) text = 'Recherche des titres…';
     else if (!INFO.found) text = INFO.reason === 'offline'
-      ? 'Titres indisponibles : la box n’a pas accès à internet.'
+      ? 'Titres indisponibles : la box ne joint pas internet. Elle réessaie seule.'
       : 'Disque inconnu de MusicBrainz : les pistes restent numérotées.';
     note.textContent = text;
     note.hidden = !text;
@@ -522,6 +528,7 @@ async function cycleRepeat(){
 async function eject(){
   silence();
   stopFollow();
+  clearTimeout(infoTimer);
   CUR = -1;
   INFO = null;
   try {
