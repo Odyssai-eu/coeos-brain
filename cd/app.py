@@ -5,6 +5,8 @@ brut) vers la balise audio, avec les requêtes Range. Le disque se lit comme un
 fichier, secteur par secteur : plusieurs plages se servent en même temps (Safari
 demande le fichier entier et sa fin à la fois). La box : le serveur joue le
 disque sur sa carte son (module player), la page n'est qu'une télécommande.
+Les titres et la pochette viennent de MusicBrainz (module meta), une fois par
+disque ; sans internet, les pistes restent numérotées.
 """
 import asyncio
 import math
@@ -15,6 +17,7 @@ from fastapi.responses import FileResponse, Response, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 
 import disc
+import meta
 import player
 
 STATIC_DIR = Path(__file__).resolve().parent / "static"
@@ -29,6 +32,9 @@ _disc_lock = asyncio.Lock()   # une lecture de secteurs à la fois, chacun son t
 _epoch = 0                    # avance quand le disque part à la box ou sort du lecteur
 _streams = 0                  # envois de piste en cours vers des navigateurs
 _player = player.Player()     # sortie box : le disque joue sur la carte son
+_info: dict | None = None     # titres du dernier disque cherché, avec son "id"
+_cover: dict | None = None    # pochette du dernier disque : {"id", "data"}
+_meta_lock = asyncio.Lock()   # une recherche à la fois : deux pages n'interrogent pas deux fois
 
 if STATIC_DIR.is_dir():
     app.mount("/static", StaticFiles(directory=STATIC_DIR), name="static")
@@ -37,6 +43,16 @@ if STATIC_DIR.is_dir():
 async def read_sectors(lba: int, count: int) -> bytes:
     """Lit des secteurs du disque sans bloquer le serveur. Couture pour les tests."""
     return await asyncio.to_thread(disc.read_sectors, lba, count)
+
+
+async def lookup(tracks: list[dict]) -> dict:
+    """Cherche le disque sur MusicBrainz sans bloquer le serveur. Couture pour les tests."""
+    return await asyncio.to_thread(meta.lookup, tracks)
+
+
+async def fetch_cover(mbid: str) -> bytes | None:
+    """Télécharge la pochette sans bloquer le serveur. Couture pour les tests."""
+    return await asyncio.to_thread(meta.cover, mbid)
 
 
 def release_disc() -> None:
@@ -146,6 +162,59 @@ async def get_disc():
     return _public(_toc)
 
 
+def _public_info(disc_id: str, info: dict | None, reason: str = "") -> dict:
+    """Ce que la page affiche du disque : album, artiste, année, titres, pochette ou non."""
+    info = info or {}
+    return {
+        "id": disc_id,
+        "found": bool(info.get("found")),
+        "reason": reason,
+        "album": info.get("album", ""),
+        "artist": info.get("artist", ""),
+        "year": info.get("year", ""),
+        "titles": info.get("titles", []),
+        "cover": bool(info.get("cover_release")),
+    }
+
+
+@app.get("/api/disc/info")
+async def get_disc_info():
+    """Titres du disque. Cherchés une fois par disque ; une panne n'est pas retenue."""
+    global _toc, _info
+    if _toc is None:
+        _toc = await asyncio.to_thread(disc.toc)
+    toc = _toc
+    if not toc["present"]:
+        raise HTTPException(status_code=404, detail="Aucun CD audio dans le lecteur.")
+    async with _meta_lock:
+        if _info is None or _info["id"] != toc["id"]:
+            try:
+                found = await lookup(toc["tracks"])
+            except meta.MetaError:
+                return _public_info(toc["id"], None, "offline")
+            _info = {**found, "id": toc["id"]}
+        info = _info
+    return _public_info(toc["id"], info, "" if info["found"] else "unknown")
+
+
+@app.get("/api/cover/{disc_id}")
+async def get_cover(disc_id: str):
+    """Pochette du disque, téléchargée à la première demande puis gardée."""
+    global _cover
+    info = _info
+    if info is None or info["id"] != disc_id or not info.get("cover_release"):
+        raise HTTPException(status_code=404, detail="pas de pochette")
+    async with _meta_lock:
+        if _cover is None or _cover["id"] != disc_id:
+            data = await fetch_cover(info["cover_release"])
+            if data is None:
+                raise HTTPException(status_code=404, detail="pas de pochette")
+            _cover = {"id": disc_id, "data": data}
+        data = _cover["data"]
+    return Response(content=data, media_type="image/jpeg",
+                    headers={"Cache-Control": "private, max-age=86400"})
+
+
 @app.get("/api/track/{disc_id}/{number}.wav")
 async def get_track(disc_id: str, number: int, request: Request):
     global _toc
@@ -245,6 +314,16 @@ async def player_resume():
 async def player_stop():
     async with _lock:
         await _player.stop()
+    return await _player_state()
+
+
+@app.post("/api/player/repeat")
+async def player_repeat(request: Request):
+    body = await _json(request)
+    try:
+        _player.set_repeat(body.get("mode"))
+    except player.PlayerError as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
     return await _player_state()
 
 

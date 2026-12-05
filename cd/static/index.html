@@ -3,135 +3,248 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="dark">
 <title>Lecteur de CD</title>
 <style>
-:root { --bg:#0f1216; --card:#171c22; --line:#242c35; --txt:#dde3ea;
-        --dim:#8a94a0; --accent:#4da3ff; --ok:#3fb96f; --ko:#d9534f; }
+/* Une platine CD : une façade sombre, une fenêtre d'affichage, des touches.
+   Un seul accent (ambre). Rayons : façade 14, touches et champs 10, détails 6. */
+:root { --bg:#0c0d0f; --plate:#17191c; --key:#1f2226; --key-down:#16181b; --line:#2c3036;
+        --window:#07080a; --txt:#e6e8ea; --dim:#8d949c; --accent:#f0a63a; --ink:#1c1200;
+        --ko:#ff8571; --ok:#7bd88f;
+        --mono:ui-monospace,"SF Mono",Menlo,Consolas,monospace; }
 * { box-sizing:border-box; }
-body { margin:0; background:var(--bg); color:var(--txt);
-       font:14px/1.5 -apple-system,"Segoe UI",Roboto,sans-serif; }
-header { padding:14px 20px; border-bottom:1px solid var(--line);
-         display:flex; gap:14px; align-items:center; flex-wrap:wrap; }
-h1 { font-size:16px; margin:0; flex:1; min-width:0; }
-.actions { display:flex; gap:8px; flex-wrap:wrap; }
-main { max-width:640px; margin:0 auto; padding:20px; }
 [hidden] { display:none !important; }
-.card { background:var(--card); border:1px solid var(--line);
-        border-radius:8px; padding:14px 16px; margin-bottom:14px; }
-.card h2 { font-size:13px; text-transform:uppercase; letter-spacing:.06em;
-           color:var(--dim); margin:0 0 10px; }
-.dim { color:var(--dim); }
-button { font:inherit; cursor:pointer; min-height:40px; }
-button:disabled { opacity:.5; cursor:default; }
-button.act { background:var(--accent); color:#06121f; border:none;
-             border-radius:6px; padding:7px 14px; font-size:13px; font-weight:600; }
-button.ghost { background:none; border:1px solid var(--line); color:var(--txt);
-               border-radius:6px; padding:6px 12px; font-size:13px; }
-.msg { font-size:13px; margin:0 0 14px; min-height:0; }
-.msg.ok { color:var(--ok); } .msg.ko { color:var(--ko); }
-.empty { text-align:center; padding:40px 16px; color:var(--dim); }
-#now { font-size:13px; color:var(--dim); margin-bottom:8px; }
-audio { width:100%; margin-bottom:10px; }
-.out-row { display:flex; align-items:center; gap:10px; margin-bottom:12px; }
-.out-row label { white-space:nowrap; }
-select { font:inherit; min-height:40px; flex:1; background:var(--bg); color:var(--txt);
-         border:1px solid var(--line); border-radius:6px; padding:6px 10px; }
-.box { margin-bottom:12px; }
-.box-row { display:flex; align-items:center; gap:10px; margin-bottom:10px; flex-wrap:wrap; }
-.box-row label { min-width:70px; }
-.box-row input[type=range] { flex:1; min-width:140px; }
-#box-time { margin-left:auto; font-variant-numeric:tabular-nums; }
-#box-vol-value { min-width:70px; text-align:right; font-variant-numeric:tabular-nums; }
-.nav { display:flex; gap:10px; }
-.nav button { flex:1; }
+body { margin:0; min-height:100dvh; background:var(--bg); color:var(--txt);
+       font:15px/1.45 -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif; }
+button { font:inherit; color:inherit; cursor:pointer; }
+button:disabled { cursor:default; }
+:focus-visible { outline:2px solid var(--accent); outline-offset:2px; }
+
+.page { max-width:1040px; margin:0 auto; padding:12px; }
+header { display:flex; align-items:center; gap:12px; flex-wrap:wrap; padding:4px 2px 12px; }
+h1 { font-size:15px; font-weight:600; letter-spacing:.02em; margin:0; flex:1; white-space:nowrap; }
+
+/* Sortie du son : deux positions, comme un sélecteur de source. */
+.switch { display:flex; align-items:center; gap:8px; }
+.switch .cap { color:var(--dim); font-size:12px; }
+.seg { display:flex; background:var(--window); border:1px solid var(--line);
+       border-radius:10px; padding:3px; gap:3px; }
+.seg button { background:none; border:none; border-radius:7px; padding:0 12px;
+              min-height:34px; font-size:13px; color:var(--dim); white-space:nowrap; }
+.seg button[aria-pressed="true"] { background:var(--key); color:var(--accent); font-weight:600; }
+
+.layout { display:grid; gap:12px; }
+
+/* ---- La façade ---- */
+.deck { background:var(--plate); border:1px solid var(--line); border-radius:14px;
+        padding:12px; display:grid; gap:12px; }
+.display { background:var(--window); border:1px solid var(--line); border-radius:10px;
+           padding:12px; display:grid; grid-template-columns:92px minmax(0,1fr);
+           gap:12px; align-items:center; }
+.cover { width:100%; aspect-ratio:1; border-radius:6px; overflow:hidden; background:#111316;
+         display:grid; place-items:center; }
+.cover img { width:100%; height:100%; object-fit:cover; display:block; }
+.blank { width:78%; aspect-ratio:1; border-radius:50%;
+         background:radial-gradient(circle, var(--window) 0 9%, #3a3f46 9% 11%, #1b1e22 11% 30%,
+                    #2a2e34 30% 31%, #202327 31% 97%, #3a3f46 97% 100%); }
+.read { min-width:0; display:grid; gap:3px; }
+.state { display:flex; justify-content:space-between; gap:8px; font:600 11px/1.3 var(--mono);
+         letter-spacing:.08em; text-transform:uppercase; color:var(--dim); }
+.state .lamp { color:var(--accent); }
+.title { font-size:18px; font-weight:600; line-height:1.25; color:var(--accent);
+         overflow:hidden; display:-webkit-box; -webkit-line-clamp:2; -webkit-box-orient:vertical; }
+.sub { color:var(--dim); font-size:13px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+.time { grid-column:1 / -1; display:grid; grid-template-columns:auto minmax(0,1fr) auto;
+        gap:10px; align-items:center; font:500 13px/1 var(--mono); font-variant-numeric:tabular-nums; }
+.time span { min-width:4ch; }
+.time span:last-child { text-align:right; color:var(--dim); }
+input[type=range] { width:100%; margin:0; min-height:28px; accent-color:var(--accent);
+                    background:transparent; }
+input[type=range]:disabled { opacity:.35; }
+
+/* ---- Les touches ---- */
+.keys { display:grid; grid-template-columns:repeat(4, minmax(0,1fr)); gap:8px; }
+.key { background:var(--key); border:1px solid var(--line); border-radius:10px;
+       min-height:64px; padding:8px 4px 6px; display:grid; justify-items:center;
+       align-content:center; gap:4px; transition:transform .06s ease, background .06s ease; }
+.key svg { width:24px; height:24px; fill:currentColor; }
+.key .lbl { font-size:11.5px; line-height:1.2; color:var(--dim); }
+.key:active:not(:disabled) { transform:translateY(1px); background:var(--key-down); }
+.key:disabled { opacity:.38; }
+.key.main { background:var(--accent); border-color:var(--accent); color:var(--ink); }
+.key.main .lbl { color:var(--ink); font-weight:600; }
+.key.main:active:not(:disabled) { background:#d9942f; }
+.keys.second { grid-template-columns:repeat(2, minmax(0,1fr)); }
+.keys.second .key { min-height:48px; grid-auto-flow:column; justify-content:center;
+                    align-items:center; gap:8px; padding:6px 10px; }
+.keys.second .key svg { width:20px; height:20px; }
+.keys.second .key .lbl { font-size:13px; color:var(--txt); }
+.key .line { fill:none; stroke:currentColor; stroke-width:2; stroke-linecap:round; stroke-linejoin:round; }
+#k-repeat[aria-pressed="true"] { border-color:var(--accent); color:var(--accent); }
+#k-repeat[aria-pressed="true"] .lbl { color:var(--accent); font-weight:600; }
+
+.vol { display:grid; grid-template-columns:auto minmax(0,1fr) auto; gap:10px; align-items:center;
+       font-size:13px; color:var(--dim); }
+#vol-value { min-width:5ch; text-align:right; font:500 13px/1 var(--mono); font-variant-numeric:tabular-nums; }
+
+.msg { font-size:13.5px; display:flex; gap:10px; align-items:center; flex-wrap:wrap;
+       border:1px solid var(--line); border-radius:10px; padding:8px 10px; }
+.msg.ko { color:var(--ko); } .msg.ok { color:var(--ok); }
+.msg button, .foot button { background:none; border:1px solid var(--line); border-radius:6px;
+       color:var(--txt); padding:0 12px; min-height:36px; font-size:13px; }
+
+/* ---- Les pistes ---- */
+.list { background:var(--plate); border:1px solid var(--line); border-radius:14px; padding:6px 12px 10px; }
+.list h2 { font:600 11px/1.3 var(--mono); letter-spacing:.08em; text-transform:uppercase;
+           color:var(--dim); margin:10px 0 6px; }
+.note { color:var(--dim); font-size:12.5px; margin:0 0 6px; }
 ol.tracks { list-style:none; margin:0; padding:0; }
-ol.tracks li { border-bottom:1px solid var(--line); }
-ol.tracks li:last-child { border-bottom:none; }
-button.track { width:100%; display:flex; justify-content:space-between; align-items:center;
-               background:none; border:none; color:var(--txt); text-align:left;
-               padding:10px 4px; border-radius:0; }
-button.track:hover { background:#1d242c; }
-button.track.on { color:var(--accent); font-weight:600; }
-button.track .dur { color:var(--dim); font-variant-numeric:tabular-nums; font-weight:400; }
-@media (max-width:560px) {
-  header { padding:12px 14px; }
-  main { padding:14px; }
-  .actions { width:100%; }
-  .actions button { flex:1; }
+ol.tracks li + li { border-top:1px solid var(--line); }
+button.track { width:100%; min-height:46px; background:none; border:none; text-align:left;
+               display:grid; grid-template-columns:3ch minmax(0,1fr) auto; gap:10px;
+               align-items:center; padding:6px 4px; border-radius:6px; }
+button.track:hover { background:var(--key); }
+button.track .num, button.track .dur { font:500 13px/1 var(--mono); color:var(--dim);
+                                       font-variant-numeric:tabular-nums; }
+button.track .name { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+button.track.on .name, button.track.on .num { color:var(--accent); font-weight:600; }
+.foot { display:flex; justify-content:flex-end; padding-top:10px; }
+
+/* Téléphone tenu debout : la platine reste en haut pendant qu'on parcourt les pistes. */
+@media (min-height:640px) { .deck { position:sticky; top:8px; z-index:1; } }
+@media (min-width:880px) {
+  .page { padding:20px; }
+  .layout { grid-template-columns:400px minmax(0,1fr); align-items:start; gap:16px; }
+  .deck { padding:16px; top:16px; }
+  .display { grid-template-columns:minmax(0,1fr); padding:16px; gap:14px; }
+  .cover { width:min(100%, 42vh); margin:0 auto; }
+  .title { font-size:20px; }
 }
+@media (prefers-reduced-motion:reduce) { .key { transition:none; } }
 </style>
 </head>
 <body>
+<div class="page">
 <header>
   <h1>Lecteur de CD</h1>
-  <div class="actions">
-    <button class="ghost" id="reread" type="button">Relire le disque</button>
-    <button class="ghost" id="eject" type="button">Éjecter</button>
+  <div class="switch" id="output-row" hidden>
+    <span class="cap" id="output-cap">Le son sort sur</span>
+    <div class="seg" id="output" role="group" aria-labelledby="output-cap"></div>
   </div>
 </header>
-<main>
-  <div id="msg" class="msg ko" role="status" aria-live="polite" hidden></div>
 
-  <div id="empty" class="card empty" hidden>Aucun CD audio dans le lecteur. Insérez un disque.</div>
-
-  <section id="player-card" class="card" hidden>
-    <div class="out-row" id="output-row" hidden>
-      <label for="output" class="dim">Sortie du son</label>
-      <select id="output"></select>
-    </div>
-    <div id="now">Choisir une piste dans la liste.</div>
-    <audio id="player" controls preload="none"></audio>
-    <div class="box" id="box-controls" hidden>
-      <div class="box-row">
-        <button class="act" id="box-toggle" type="button">Lecture</button>
-        <span id="box-time" class="dim">0:00 / 0:00</span>
+<div class="layout">
+  <section class="deck" aria-label="Platine">
+    <div class="display">
+      <div class="cover" id="cover"><div class="blank"></div></div>
+      <div class="read">
+        <div class="state"><span class="lamp" id="d-state">Lecture du disque…</span><span id="d-count"></span></div>
+        <div class="title" id="d-title">&nbsp;</div>
+        <div class="sub" id="d-sub">&nbsp;</div>
       </div>
-      <div class="box-row">
-        <label for="box-seek" class="dim">Position</label>
-        <input type="range" id="box-seek" min="0" max="0" value="0">
-      </div>
-      <div class="box-row">
-        <label for="box-volume" class="dim">Volume</label>
-        <input type="range" id="box-volume" min="0" max="100" value="0">
-        <span id="box-vol-value" class="dim"></span>
+      <div class="time">
+        <span id="t-now">0:00</span>
+        <input type="range" id="seek" min="0" max="0" value="0" step="1" aria-label="Position dans la piste" disabled>
+        <span id="t-end">0:00</span>
       </div>
     </div>
-    <div class="nav">
-      <button class="ghost" id="prev" type="button">Précédente</button>
-      <button class="ghost" id="next" type="button">Suivante</button>
+
+    <div class="keys">
+      <button class="key" id="k-prev" type="button" disabled>
+        <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="5" width="3" height="14" rx="1"/><polygon points="20,5 8.5,12 20,19"/></svg>
+        <span class="lbl">Précédent</span>
+      </button>
+      <button class="key main" id="k-play" type="button" disabled>
+        <svg viewBox="0 0 24 24" aria-hidden="true" id="i-play"><polygon points="7,4 20,12 7,20"/></svg>
+        <svg viewBox="0 0 24 24" aria-hidden="true" id="i-pause" hidden><rect x="6" y="4" width="4.5" height="16" rx="1"/><rect x="13.5" y="4" width="4.5" height="16" rx="1"/></svg>
+        <span class="lbl" id="l-play">Lecture</span>
+      </button>
+      <button class="key" id="k-stop" type="button" disabled>
+        <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="5.5" y="5.5" width="13" height="13" rx="1.5"/></svg>
+        <span class="lbl">Stop</span>
+      </button>
+      <button class="key" id="k-next" type="button" disabled>
+        <svg viewBox="0 0 24 24" aria-hidden="true"><polygon points="4,5 15.5,12 4,19"/><rect x="17" y="5" width="3" height="14" rx="1"/></svg>
+        <span class="lbl">Suivant</span>
+      </button>
+    </div>
+    <div class="keys second">
+      <button class="key" id="k-repeat" type="button" aria-pressed="false" disabled>
+        <svg viewBox="0 0 24 24" aria-hidden="true"><g class="line"><path d="M4 12v-1a4 4 0 0 1 4-4h10"/><path d="M15 4l3 3-3 3"/><path d="M20 12v1a4 4 0 0 1-4 4H6"/><path d="M9 14l-3 3 3 3"/></g></svg>
+        <span class="lbl" id="l-repeat">Répéter : non</span>
+      </button>
+      <button class="key" id="k-eject" type="button" disabled>
+        <svg viewBox="0 0 24 24" aria-hidden="true"><polygon points="12,4 21,14 3,14"/><rect x="3" y="16.5" width="18" height="3.5" rx="1"/></svg>
+        <span class="lbl">Éjecter</span>
+      </button>
+    </div>
+
+    <div class="vol" id="vol-row" hidden>
+      <label for="volume">Volume de la box</label>
+      <input type="range" id="volume" min="0" max="100" value="0">
+      <span id="vol-value"></span>
+    </div>
+
+    <div id="msg" class="msg ko" role="status" aria-live="polite" hidden>
+      <span id="msg-text"></span>
+      <button id="msg-retry" type="button" hidden>Relire le disque</button>
     </div>
   </section>
 
-  <section id="list-card" class="card" hidden>
-    <h2>Pistes</h2>
+  <section class="list" id="list" hidden>
+    <h2 id="list-title">Pistes</h2>
+    <p class="note" id="note" hidden></p>
     <ol class="tracks" id="tracks"></ol>
+    <div class="foot"><button id="reread" type="button">Relire le disque</button></div>
   </section>
-</main>
+</div>
+</div>
+
+<audio id="player" preload="none"></audio>
+
 <script>
 const $ = s => document.querySelector(s);
-const POLL_MS = 5000;
-const FOLLOW_MS = 1000;
+const POLL_MS = 5000;      // attente d'un disque
+const FOLLOW_MS = 1000;    // suivi de la lecture sur la box
+const RESTART_S = 3;       // « Précédent » après ce délai : retour au début de la piste
 const OUTPUT_KEY = 'cd-output';
+const OUTPUT_NAMES = {browser: 'Cet appareil', box: 'La box'};
+const REPEAT_NEXT = {off: 'disc', disc: 'track', track: 'off'};
+const REPEAT_LABEL = {off: 'Répéter : non', disc: 'Répéter : le disque', track: 'Répéter : la piste'};
+
 let DISC = null;          // dernier sommaire reçu de /api/disc
-let CUR = -1;             // index de la piste en cours dans DISC.tracks
+let INFO = null;          // album, artiste, titres du disque en cours ; null tant qu'on cherche
+let CUR = -1;             // index de la piste en cours dans DISC.tracks, -1 à l'arrêt
 let OUTPUT = 'browser';   // sortie du son choisie : 'browser' ou 'box'
-let BOX = null;           // dernier état reçu de /api/player (sortie box)
+let BOX = null;           // dernier état reçu de /api/player (sortie box, volume, répétition)
+let REPEAT = 'off';       // 'off', 'disc' ou 'track' : réglage gardé par la box
+let STARTING = false;     // une lecture est demandée, le son n'est pas encore là
 let pollTimer = null;
 let followTimer = null;
 let followGen = 0;        // change à chaque arrêt du suivi : une boucle périmée s'arrête
+let boxSeq = 0;           // change à chaque ordre donné à la box : une réponse plus vieille est jetée
 let seeking = false;      // la glissière de position est tenue
 let volDragging = false;  // la glissière de volume est tenue
 let lastBoxError = null;
 
+const audio = $('#player');
+
 function fmt(sec){
-  const s = Math.floor(sec);
+  const s = Math.max(0, Math.floor(sec || 0));
   return Math.floor(s / 60) + ':' + String(s % 60).padStart(2, '0');
 }
-function showMsg(text, cls){
-  const m = $('#msg');
-  m.textContent = text || '';
-  m.className = 'msg ' + (cls || 'ko');
-  m.hidden = !text;
+function two(n){ return String(n).padStart(2, '0'); }
+function present(){ return !!(DISC && DISC.present); }
+function trackTitle(i){
+  const named = INFO && INFO.titles && INFO.titles[i];
+  return named || 'Piste ' + DISC.tracks[i].number;
+}
+
+function showMsg(text, cls, retry){
+  $('#msg-text').textContent = text || '';
+  $('#msg').className = 'msg ' + (cls || 'ko');
+  $('#msg-retry').hidden = !retry;
+  $('#msg').hidden = !text;
 }
 async function api(path, opts){
   const r = await fetch(path, opts);
@@ -148,16 +261,11 @@ function post(path, body){
   return api(path, opts);
 }
 
-function stopPlayback(){
-  const p = $('#player');
-  p.pause();
-  p.removeAttribute('src');
-  p.load();
-}
+/* ---- Le disque ---- */
 
 function schedulePoll(){
   clearTimeout(pollTimer);
-  if (!DISC || !DISC.present) pollTimer = setTimeout(loadDisc, POLL_MS);
+  if (!present()) pollTimer = setTimeout(loadDisc, POLL_MS);
 }
 
 async function loadDisc(){
@@ -175,70 +283,247 @@ function applyDisc(d){
   const prevId = DISC ? DISC.id : null;
   DISC = d;
   if (d.id !== prevId){
-    stopPlayback();
+    silence();
     CUR = -1;
+    INFO = null;
+    if (d.present) loadInfo(d.id);
   }
   render();
   startFollow();
 }
 
-function playTrack(i){
-  if (!DISC || !DISC.present) return;
-  const t = DISC.tracks[i];
-  if (!t) return;
-  CUR = i;
-  if (OUTPUT === 'box'){
-    render();
-    boxAction('/api/player/play', {track: t.number, seconds: 0});
-    return;
+async function loadInfo(id){
+  let info;
+  try {
+    info = await api('/api/disc/info');
+  } catch (e) {
+    info = {id: id, found: false, reason: 'offline', titles: []};
   }
-  const p = $('#player');
-  p.src = '/api/track/' + DISC.id + '/' + t.number + '.wav';
+  if (!present() || DISC.id !== id || info.id !== id) return;
+  INFO = info;
   render();
-  p.play().catch(e => {
-    if (e.name !== 'AbortError') showMsg('Lecture impossible : ' + e.message);
+}
+
+/* ---- Ce que la platine montre : la même chose pour les deux sorties ---- */
+
+function view(){
+  if (!present()) return {state: DISC ? 'empty' : 'reading', seconds: 0, duration: 0};
+  const duration = CUR >= 0 ? DISC.tracks[CUR].seconds : 0;
+  if (CUR < 0) return {state: 'stopped', seconds: 0, duration: 0};
+  if (OUTPUT === 'box'){
+    if (STARTING || !BOX || BOX.state === 'stopped') return {state: 'starting', seconds: 0, duration: duration};
+    return {state: BOX.state, seconds: BOX.seconds, duration: BOX.duration || duration};
+  }
+  const seconds = audio.currentTime || 0;
+  if (STARTING) return {state: 'starting', seconds: seconds, duration: duration};
+  return {state: audio.paused ? 'paused' : 'playing', seconds: seconds, duration: duration};
+}
+
+const STATE_LABEL = {reading: 'Lecture du disque…', empty: 'Aucun disque', stopped: 'Arrêt',
+                     starting: 'Démarrage…', playing: 'Lecture', paused: 'Pause'};
+
+function renderNow(){
+  const v = view();
+  const has = present();
+  const n = has ? DISC.tracks.length : 0;
+  const active = CUR >= 0;
+  $('#d-state').textContent = STATE_LABEL[v.state];
+  $('#d-count').textContent = !has ? '' : active
+    ? 'Piste ' + two(DISC.tracks[CUR].number) + ' / ' + two(n)
+    : n + (n > 1 ? ' pistes' : ' piste');
+
+  const album = INFO && INFO.found ? INFO.album : '';
+  const artist = INFO && INFO.found ? INFO.artist : '';
+  let title = '', sub = '';
+  if (v.state === 'reading'){ title = 'Un instant'; }
+  else if (!has){ title = 'Insérez un CD audio'; sub = 'dans le lecteur de la box'; }
+  else if (active){
+    title = trackTitle(CUR);
+    sub = [artist, album].filter(Boolean).join(' — ');
+  } else {
+    title = album || 'CD audio';
+    sub = [artist, INFO && INFO.found && INFO.year, fmt(DISC.seconds)].filter(Boolean).join(' · ');
+  }
+  $('#d-title').textContent = title;
+  $('#d-sub').textContent = sub || ' ';
+
+  const seek = $('#seek');
+  seek.disabled = !active;
+  seek.max = Math.floor(v.duration);
+  if (!seeking){
+    seek.value = Math.min(v.seconds, v.duration);
+    $('#t-now').textContent = fmt(v.seconds);
+  }
+  $('#t-end').textContent = fmt(v.duration);
+
+  const playing = v.state === 'playing' || v.state === 'starting';
+  $('#i-play').toggleAttribute('hidden', playing);
+  $('#i-pause').toggleAttribute('hidden', !playing);
+  $('#l-play').textContent = playing ? 'Pause' : 'Lecture';
+  $('#k-play').disabled = !has;
+  $('#k-stop').disabled = !active;
+  $('#k-prev').disabled = !active;
+  $('#k-next').disabled = !active || (CUR >= n - 1 && REPEAT !== 'disc');
+  $('#k-eject').disabled = !has;
+  const rep = $('#k-repeat');
+  rep.disabled = !has;
+  rep.setAttribute('aria-pressed', String(REPEAT !== 'off'));
+  $('#l-repeat').textContent = REPEAT_LABEL[REPEAT];
+
+  const volRow = $('#vol-row');
+  volRow.hidden = !(OUTPUT === 'box' && BOX && BOX.volume);
+  if (!volRow.hidden){
+    if (!volDragging) $('#volume').value = BOX.volume.percent;
+    $('#vol-value').textContent = BOX.volume.muted ? 'coupé' : $('#volume').value + ' %';
+  }
+  document.querySelectorAll('button.track').forEach((b, i) => {
+    b.classList.toggle('on', i === CUR);
+    if (i === CUR) b.setAttribute('aria-current', 'true'); else b.removeAttribute('aria-current');
   });
+}
+
+function renderCover(){
+  const box = $('#cover');
+  const want = present() && INFO && INFO.cover ? '/api/cover/' + encodeURIComponent(DISC.id) : '';
+  if ((box.dataset.src || '') === want) return;
+  box.dataset.src = want;
+  box.textContent = '';
+  const blank = document.createElement('div');
+  blank.className = 'blank';
+  if (!want){ box.append(blank); return; }
+  const img = document.createElement('img');
+  img.alt = 'Pochette de ' + (INFO.album || 'l’album');
+  img.onerror = () => { box.textContent = ''; box.append(blank); };
+  img.src = want;
+  box.append(img);
 }
 
 function render(){
-  const present = !!(DISC && DISC.present);
-  $('#empty').hidden = present;
-  $('#player-card').hidden = !present;
-  $('#list-card').hidden = !present;
+  const has = present();
+  $('#list').hidden = !has;
   const list = $('#tracks');
   list.textContent = '';
-  if (!present){
-    $('#now').textContent = '';
+  if (has){
+    DISC.tracks.forEach((t, i) => {
+      const li = document.createElement('li');
+      const b = document.createElement('button');
+      b.type = 'button';
+      b.className = 'track';
+      const num = document.createElement('span');
+      num.className = 'num';
+      num.textContent = two(t.number);
+      const name = document.createElement('span');
+      name.className = 'name';
+      name.textContent = trackTitle(i);
+      const dur = document.createElement('span');
+      dur.className = 'dur';
+      dur.textContent = fmt(t.seconds);
+      b.append(num, name, dur);
+      b.onclick = () => play(i);
+      li.append(b);
+      list.append(li);
+    });
+    const note = $('#note');
+    let text = '';
+    if (!INFO) text = 'Recherche des titres…';
+    else if (!INFO.found) text = INFO.reason === 'offline'
+      ? 'Titres indisponibles : la box n’a pas accès à internet.'
+      : 'Disque inconnu de MusicBrainz : les pistes restent numérotées.';
+    note.textContent = text;
+    note.hidden = !text;
+  }
+  renderCover();
+  renderNow();
+}
+
+/* ---- Les touches : un seul jeu de commandes, deux sorties ---- */
+
+function silence(){
+  audio.pause();
+  audio.removeAttribute('src');
+  audio.load();
+  STARTING = false;
+}
+
+function playFailed(e){
+  if (e.name === 'AbortError') return;
+  STARTING = false;
+  showMsg('Lecture impossible : ' + e.message);
+  renderNow();
+}
+
+function play(i, seconds){
+  if (!present() || !DISC.tracks[i]) return;
+  const t = DISC.tracks[i];
+  CUR = i;
+  STARTING = true;
+  showMsg('');
+  if (OUTPUT === 'box'){
+    renderNow();
+    boxAction('/api/player/play', {track: t.number, seconds: seconds || 0});
     return;
   }
-  const tracks = DISC.tracks;
-  tracks.forEach((t, i) => {
-    const li = document.createElement('li');
-    const b = document.createElement('button');
-    b.type = 'button';
-    b.className = 'track' + (i === CUR ? ' on' : '');
-    if (i === CUR) b.setAttribute('aria-current', 'true');
-    b.append('Piste ' + t.number);
-    const dur = document.createElement('span');
-    dur.className = 'dur';
-    dur.textContent = fmt(t.seconds);
-    b.append(dur);
-    b.onclick = () => playTrack(i);
-    li.append(b);
-    list.append(li);
-  });
-  $('#now').textContent = CUR >= 0
-    ? 'Piste ' + tracks[CUR].number + ' sur ' + tracks.length
-    : 'Choisir une piste dans la liste.';
-  $('#prev').disabled = CUR <= 0;
-  $('#next').disabled = CUR < 0 || CUR >= tracks.length - 1;
+  audio.src = '/api/track/' + DISC.id + '/' + t.number + '.wav';
+  renderNow();
+  audio.play().catch(playFailed);
+}
+
+function toggle(){
+  if (!present()) return;
+  if (OUTPUT === 'box'){
+    const st = BOX && CUR >= 0 ? BOX.state : 'stopped';
+    if (st === 'playing') boxAction('/api/player/pause');
+    else if (st === 'paused') boxAction('/api/player/resume');
+    else play(CUR >= 0 ? CUR : 0);
+    return;
+  }
+  if (CUR < 0 || !audio.getAttribute('src')) play(CUR >= 0 ? CUR : 0);
+  else if (audio.paused) audio.play().catch(playFailed);
+  else audio.pause();
+}
+
+async function stop(){
+  CUR = -1;
+  if (OUTPUT === 'box') await boxAction('/api/player/stop');
+  else silence();
+  STARTING = false;
+  renderNow();
+}
+
+function prev(){
+  if (CUR < 0) return;
+  const last = DISC.tracks.length - 1;
+  if (view().seconds > RESTART_S || (CUR === 0 && REPEAT !== 'disc')) play(CUR);
+  else play(CUR > 0 ? CUR - 1 : last);
+}
+
+function next(){
+  if (CUR < 0) return;
+  if (CUR + 1 < DISC.tracks.length) play(CUR + 1);
+  else if (REPEAT === 'disc') play(0);
+}
+
+function seekTo(seconds){
+  if (CUR < 0) return;
+  if (OUTPUT === 'box') play(CUR, seconds);
+  else audio.currentTime = seconds;
+}
+
+async function cycleRepeat(){
+  try {
+    BOX = await post('/api/player/repeat', {mode: REPEAT_NEXT[REPEAT]});
+    REPEAT = BOX.repeat || 'off';
+  } catch (e) {
+    showMsg(e.message);
+  }
+  renderNow();
 }
 
 async function eject(){
-  stopPlayback();
+  silence();
   stopFollow();
-  BOX = null;
   CUR = -1;
+  INFO = null;
   try {
     await api('/api/eject', {method: 'POST'});
     DISC = {present: false, id: null, tracks: [], seconds: 0};
@@ -246,58 +531,40 @@ async function eject(){
   } catch (e) {
     showMsg(e.message);
   }
-  startFollow();
   render();
+  startFollow();
   schedulePoll();
 }
 
 /* ---- Sortie box : la page est une télécommande, le serveur joue le disque ---- */
 
+function applyBox(s){
+  BOX = s;
+  REPEAT = s.repeat || 'off';
+  if (OUTPUT === 'box' && present()){
+    CUR = s.track == null ? -1 : DISC.tracks.findIndex(t => t.number === s.track);
+    if (s.error){
+      if (s.error !== lastBoxError) showMsg(s.error, 'ko', true);
+      lastBoxError = s.error;
+    } else if (lastBoxError){
+      lastBoxError = null;
+      showMsg('');
+    }
+  }
+  renderNow();
+}
+
 async function boxAction(path, body){
+  const seq = ++boxSeq;
   try {
-    BOX = await post(path, body);
-    renderBox();
+    const s = await post(path, body);
+    if (seq !== boxSeq) return;
+    STARTING = false;
+    applyBox(s);
   } catch (e) {
-    showMsg(e.message);
-  }
-}
-
-function applyOutputUi(){
-  const box = OUTPUT === 'box';
-  $('#player').hidden = box;
-  $('#box-controls').hidden = !box;
-  $('#output').value = OUTPUT;
-}
-
-function renderBox(){
-  if (OUTPUT !== 'box' || !DISC || !DISC.present || !BOX) return;
-  const s = BOX;
-  const idx = s.track == null ? -1 : DISC.tracks.findIndex(t => t.number === s.track);
-  if (idx !== CUR){
-    CUR = idx;
-    render();
-  }
-  $('#box-toggle').textContent = s.state === 'playing' ? 'Pause' : 'Lecture';
-  const seek = $('#box-seek');
-  seek.max = s.duration || 0;
-  if (!seeking){
-    seek.value = s.seconds;
-    $('#box-time').textContent = fmt(s.seconds) + ' / ' + fmt(s.duration);
-  }
-  const vol = $('#box-volume');
-  vol.disabled = !s.volume;
-  if (s.volume){
-    if (!volDragging) vol.value = s.volume.percent;
-    $('#box-vol-value').textContent = s.volume.muted ? 'coupé' : s.volume.percent + ' %';
-  } else {
-    $('#box-vol-value').textContent = 'indisponible';
-  }
-  if (s.error){
-    if (s.error !== lastBoxError) showMsg(s.error);
-    lastBoxError = s.error;
-  } else if (lastBoxError){
-    lastBoxError = null;
-    showMsg('');
+    STARTING = false;
+    showMsg(e.message, 'ko', true);
+    renderNow();
   }
 }
 
@@ -309,112 +576,134 @@ function stopFollow(){
 
 function startFollow(){
   stopFollow();
-  if (OUTPUT === 'box' && DISC && DISC.present) followBox(followGen);
+  if (OUTPUT === 'box' && present()) followBox(followGen);
 }
 
 async function followBox(gen){
+  const seq = boxSeq;
   try {
     const s = await api('/api/player');
     if (gen !== followGen) return;
-    BOX = s;
-    renderBox();
+    if (seq === boxSeq && !STARTING) applyBox(s);
   } catch (e) {
     if (gen !== followGen) return;
     showMsg('Le lecteur ne répond pas : ' + e.message);
   }
-  if (gen === followGen && DISC && DISC.present){
+  if (gen === followGen && present()){
     followTimer = setTimeout(() => followBox(gen), FOLLOW_MS);
   }
 }
 
+/* ---- Sortie du son ---- */
+
+function renderOutputs(){
+  document.querySelectorAll('#output button').forEach(b => {
+    b.setAttribute('aria-pressed', String(b.dataset.id === OUTPUT));
+  });
+}
+
 async function setOutput(id){
   if (id === OUTPUT) return;
+  const leaving = OUTPUT;
   OUTPUT = id;
   localStorage.setItem(OUTPUT_KEY, id);
-  applyOutputUi();
-  if (id === 'box'){
-    stopPlayback();
-    startFollow();
-  } else {
+  CUR = -1;
+  renderOutputs();
+  if (leaving === 'box'){
     stopFollow();
-    BOX = null;
     await boxAction('/api/player/stop');
+  } else {
+    silence();
   }
+  renderNow();
+  startFollow();
 }
 
 async function loadOutputs(){
-  let list = [{id: 'browser', name: 'Cet appareil'}];
+  let list = [{id: 'browser', name: OUTPUT_NAMES.browser}];
   try {
     list = (await api('/api/outputs')).outputs;
   } catch (e) {
     showMsg('Sorties du son indisponibles : ' + e.message);
   }
-  const sel = $('#output');
-  sel.textContent = '';
+  const seg = $('#output');
+  seg.textContent = '';
   list.forEach(o => {
-    const op = document.createElement('option');
-    op.value = o.id;
-    op.textContent = o.name;
-    sel.append(op);
+    const b = document.createElement('button');
+    b.type = 'button';
+    b.dataset.id = o.id;
+    b.textContent = OUTPUT_NAMES[o.id] || o.name;
+    b.title = o.name;
+    b.onclick = () => setOutput(o.id);
+    seg.append(b);
   });
   $('#output-row').hidden = list.length < 2;
   const saved = localStorage.getItem(OUTPUT_KEY);
   OUTPUT = list.some(o => o.id === saved) ? saved : 'browser';
   localStorage.setItem(OUTPUT_KEY, OUTPUT);
-  applyOutputUi();
+  renderOutputs();
+  try {
+    applyBox(await api('/api/player'));   // répétition et volume, quelle que soit la sortie
+  } catch (e) { /* le suivi le redira si la box ne répond pas */ }
   startFollow();
 }
 
-$('#reread').onclick = () => loadDisc();
-$('#eject').onclick = () => eject();
-$('#prev').onclick = () => playTrack(CUR - 1);
-$('#next').onclick = () => playTrack(CUR + 1);
-$('#output').onchange = e => setOutput(e.target.value);
+/* ---- Branchements ---- */
 
-$('#box-toggle').onclick = () => {
-  if (!DISC || !DISC.present) return;
-  const st = BOX ? BOX.state : 'stopped';
-  if (st === 'playing') boxAction('/api/player/pause');
-  else if (st === 'paused') boxAction('/api/player/resume');
-  else playTrack(CUR >= 0 ? CUR : 0);
-};
+$('#k-play').onclick = toggle;
+$('#k-stop').onclick = stop;
+$('#k-prev').onclick = prev;
+$('#k-next').onclick = next;
+$('#k-repeat').onclick = cycleRepeat;
+$('#k-eject').onclick = eject;
+$('#reread').onclick = loadDisc;
+$('#msg-retry').onclick = loadDisc;
 
-const seek = $('#box-seek');
+const seek = $('#seek');
 seek.addEventListener('input', () => {
   seeking = true;
-  $('#box-time').textContent = fmt(Number(seek.value)) + ' / ' + fmt(Number(seek.max));
+  $('#t-now').textContent = fmt(Number(seek.value));
 });
 seek.addEventListener('change', () => {
   seeking = false;
-  if (CUR < 0 || !DISC || !DISC.present) return;
-  boxAction('/api/player/play', {track: DISC.tracks[CUR].number, seconds: Number(seek.value)});
+  seekTo(Number(seek.value));
 });
 
-const vol = $('#box-volume');
+const vol = $('#volume');
 vol.addEventListener('input', () => {
   volDragging = true;
-  $('#box-vol-value').textContent = vol.value + ' %';
+  $('#vol-value').textContent = vol.value + ' %';
 });
 vol.addEventListener('change', async () => {
   volDragging = false;
   try {
     const r = await post('/api/volume', {percent: Number(vol.value)});
     if (BOX) BOX.volume = r.volume;
-    renderBox();
   } catch (e) {
     showMsg(e.message);
   }
+  renderNow();
 });
 
-const player = $('#player');
-player.addEventListener('ended', () => {
-  if (DISC && CUR + 1 < DISC.tracks.length) playTrack(CUR + 1);
+audio.addEventListener('timeupdate', renderNow);
+audio.addEventListener('pause', renderNow);
+audio.addEventListener('waiting', () => { STARTING = true; renderNow(); });
+audio.addEventListener('playing', () => { STARTING = false; renderNow(); });
+audio.addEventListener('ended', () => {
+  if (!present() || CUR < 0) return;
+  if (REPEAT === 'track') play(CUR);
+  else if (CUR + 1 < DISC.tracks.length) play(CUR + 1);
+  else if (REPEAT === 'disc') play(0);
+  else stop();
 });
-player.addEventListener('error', () => {
-  if (!player.getAttribute('src')) return;
-  showMsg('La lecture a échoué. Essayer « Relire le disque » ; sinon « Éjecter », puis remettre le disque. Les deux boutons sont en haut de la page.');
+audio.addEventListener('error', () => {
+  if (!audio.getAttribute('src')) return;
+  STARTING = false;
+  showMsg('La lecture a échoué. Relire le disque ; sinon l’éjecter et le remettre.', 'ko', true);
+  renderNow();
 });
 
+render();
 loadOutputs();
 loadDisc();
 </script>

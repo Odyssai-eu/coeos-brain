@@ -14,6 +14,7 @@ ALSA_DEVICE = "default"
 DEFAULT_VOLUME = 50
 CHUNK = 16384
 SECTORS_PER_SECOND = 75
+REPEAT_MODES = ("off", "disc", "track")
 
 _VOLUME_LINE = re.compile(r"\[(\d+)%\].*\[(on|off)\]")
 
@@ -140,8 +141,10 @@ class Player:
     def __init__(self):
         self.state = "stopped"        # "stopped", "playing" ou "paused"
         self.error = None
+        self.repeat = "off"           # "off", "disc" ou "track" : réglage, pas état
         self.spawn_reader = _spawn_reader
         self.spawn_sink = _spawn_sink
+        self._tracks = []             # pistes de la lecture en cours
         self._start = 0               # secteur absolu de départ de la lecture en cours
         self._sent = 0                # octets déjà envoyés à la sortie
         self._reader = None           # processus cdparanoia
@@ -152,6 +155,12 @@ class Player:
         """Secteur absolu courant : départ + secteurs déjà envoyés."""
         return self._start + self._sent // disc.SECTOR
 
+    def set_repeat(self, mode) -> None:
+        """Mode de répétition : "off", "disc" ou "track". Vaut dès le prochain bloc."""
+        if mode not in REPEAT_MODES:
+            raise PlayerError("mode de répétition inconnu")
+        self.repeat = mode
+
     async def play(self, tracks: list[dict], number: int, seconds: float = 0.0) -> None:
         """Arrête la lecture en cours, puis joue la piste `number` depuis `seconds`."""
         await self.stop()
@@ -159,6 +168,7 @@ class Player:
         if track is None:
             raise PlayerError("piste inconnue")
         sector = min(max(int(seconds * SECTORS_PER_SECOND), 0), track["sectors"] - 1)
+        self._tracks = tracks
         await self._launch(track, sector)
 
     async def pause(self) -> None:
@@ -172,6 +182,7 @@ class Player:
         """Reprend au secteur où la pause a eu lieu."""
         if self.state != "paused":
             return
+        self._tracks = tracks
         track, sector = locate(tracks, self.position())
         await self._launch(track, sector)
 
@@ -187,7 +198,7 @@ class Player:
     def status(self, tracks: list[dict]) -> dict:
         """État pour la page : piste, position et durée dans la piste."""
         out = {"state": self.state, "track": None, "seconds": 0,
-               "duration": 0, "error": self.error}
+               "duration": 0, "error": self.error, "repeat": self.repeat}
         if self.state == "stopped" or not tracks:
             return out
         track, sector = locate(tracks, self.position())
@@ -212,27 +223,51 @@ class Player:
         self.error = None
 
     async def _pump(self) -> None:
-        """Recopie le son du lecteur vers la sortie, jusqu'à la fin du disque."""
+        """Recopie le son du lecteur vers la sortie, jusqu'à la fin ou jusqu'à une boucle."""
         reader, sink = self._reader, self._sink
+        loop_to = None                # piste où reprendre (répétition de piste)
         try:
             while True:
                 chunk = await reader.stdout.read(CHUNK)
                 if not chunk:
                     break
+                if self.repeat == "track":
+                    track, _sector = locate(self._tracks, self.position())
+                    end = (track["begin"] + track["sectors"]) * disc.SECTOR
+                    left = max(0, end - (self._start * disc.SECTOR + self._sent))
+                    if len(chunk) >= left:
+                        chunk, loop_to = chunk[:left], track
                 sink.stdin.write(chunk)
                 await sink.stdin.drain()
                 self._sent += len(chunk)
+                if loop_to is not None:
+                    break
         except (BrokenPipeError, ConnectionResetError):
             # Cette tâche ne s'annule pas elle-même : _halt tue seulement les processus.
             await self._halt()
             self.state = "stopped"
             self.error = "La sortie son de la box ne répond pas."
             return
-        # Fin du disque : la sortie joue ce qui reste, puis on range.
+        if loop_to is None and self._sent == 0:
+            # Le lecteur n'a rien donné : on ne reboucle jamais.
+            self.error = "Le disque ne se lit pas."
+        elif loop_to is None and self.repeat == "disc":
+            loop_to = self._tracks[0]
+        # Fin de lecture ou fin de piste répétée : la sortie joue ce qui reste.
         sink.stdin.close()
         await sink.wait()
         await self._halt()
-        self.state = "stopped"
+        if loop_to is None:
+            self.state = "stopped"
+            return
+        # Un stop() pendant l'arrêt du lecteur gagne : on ne relance pas.
+        if self.state != "playing":
+            return
+        try:
+            await self._launch(loop_to, 0)
+        except PlayerError as exc:
+            self.state = "stopped"
+            self.error = str(exc)
 
     async def _halt(self) -> None:
         """Annule le pompage, puis tue et attend les deux processus. Ne lève jamais."""

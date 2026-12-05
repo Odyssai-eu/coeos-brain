@@ -173,17 +173,25 @@ class FakeStdout:
 
 
 class FakeStdin:
-    """Entrée de la sortie. Si `fail`, l'écriture casse comme un tuyau fermé."""
+    """Entrée de la sortie. Si `fail`, l'écriture casse comme un tuyau fermé.
 
-    def __init__(self, fail=False):
+    `hook(n)` est appelé après la n-ième écriture (pour changer un réglage en cours).
+    """
+
+    def __init__(self, fail=False, hook=None):
         self.buf = bytearray()
         self.fail = fail
         self.closed = False
+        self.hook = hook
+        self.writes = 0
 
     def write(self, data):
         if self.fail:
             raise BrokenPipeError()
         self.buf += data
+        self.writes += 1
+        if self.hook is not None:
+            self.hook(self.writes)
 
     async def drain(self):
         pass
@@ -193,19 +201,30 @@ class FakeStdin:
 
 
 class FakeProc:
-    def __init__(self, args, stdout=None, stdin=None):
+    """Processus factice. Si `block_wait`, attendre sa fin bloque jusqu'à l'annulation."""
+
+    def __init__(self, args, stdout=None, stdin=None, block_wait=False):
         self.args = args
         self.stdout = stdout
         self.stdin = stdin
+        self.block_wait = block_wait
         self.returncode = None
 
     def kill(self):
         self.returncode = -9
 
     async def wait(self):
+        if self.block_wait and self.returncode is None:
+            await asyncio.Event().wait()
         if self.returncode is None:
             self.returncode = 0
         return self.returncode
+
+
+SMALL = [
+    {"number": 1, "begin": 0, "sectors": 10, "seconds": 0.13},
+    {"number": 2, "begin": 10, "sectors": 10, "seconds": 0.13},
+]
 
 
 class PlayerTest(unittest.IsolatedAsyncioTestCase):
@@ -213,7 +232,12 @@ class PlayerTest(unittest.IsolatedAsyncioTestCase):
         self.readers = []
         self.sinks = []
         self.sink_fail = False
+        self.sink_hold = False       # attendre la fin de la sortie bloque (boucle en cours)
+        self.write_hook = None       # appelé après chaque écriture dans la sortie
+        self.disc_tracks = TRACKS    # pistes du disque vu par le lecteur factice
         self.reader_sectors = None   # None : tout le disque ; n : n secteurs puis silence
+        self.reader_hold = True      # False : sans secteurs, le lecteur finit tout de suite
+        self.silent_after_first = False  # True : les relances du lecteur ne donnent rien
         patcher = mock.patch.object(player, "CHUNK", disc.SECTOR)
         patcher.start()
         self.addCleanup(patcher.stop)
@@ -224,22 +248,29 @@ class PlayerTest(unittest.IsolatedAsyncioTestCase):
 
     async def spawn_reader(self, args):
         number, first = (int(x) for x in SPEC.fullmatch(args[5]).groups())
-        begin = next(t["begin"] for t in TRACKS if t["number"] == number)
+        begin = next(t["begin"] for t in self.disc_tracks if t["number"] == number)
         start = (begin + first) * disc.SECTOR
-        if self.reader_sectors is None:
+        if self.silent_after_first and self.readers:
+            data, hold = b"", True
+        elif self.reader_sectors is None:
             data = SOUND[start:]
             hold = False
         else:
             data = SOUND[start:start + self.reader_sectors * disc.SECTOR]
-            hold = True
+            hold = self.reader_hold
         proc = FakeProc(args, stdout=FakeStdout(data, hold=hold))
         self.readers.append(proc)
         return proc
 
     async def spawn_sink(self, args):
-        proc = FakeProc(args, stdin=FakeStdin(fail=self.sink_fail))
+        proc = FakeProc(args, stdin=FakeStdin(fail=self.sink_fail, hook=self._on_write),
+                        block_wait=self.sink_hold)
         self.sinks.append(proc)
         return proc
+
+    def _on_write(self, n):
+        if self.write_hook is not None:
+            self.write_hook(n)
 
     def sent(self):
         return bytes(self.sinks[-1].stdin.buf)
@@ -250,6 +281,14 @@ class PlayerTest(unittest.IsolatedAsyncioTestCase):
                 return
             await asyncio.sleep(0.001)
         self.fail("la lecture ne s'arrête pas")
+
+    async def wait_boucle(self, n):
+        """Attend que la lecture ait relancé `n` fois (lecteur et sortie)."""
+        for _ in range(2000):
+            if len(self.readers) >= n and len(self.sinks) >= n:
+                return
+            await asyncio.sleep(0.001)
+        self.fail("la boucle ne relance pas la lecture")
 
     async def test_play_au_bon_secteur_jusqu_a_la_fin(self):
         await self.p.play(TRACKS, 1, seconds=1.0)
@@ -328,8 +367,128 @@ class PlayerTest(unittest.IsolatedAsyncioTestCase):
         await asyncio.sleep(0.01)
         self.assertEqual(self.p.status(TRACKS), {
             "state": "playing", "track": 1, "seconds": 1.0,
-            "duration": 2.0, "error": None,
+            "duration": 2.0, "error": None, "repeat": "off",
         })
+
+    async def test_set_repeat_accepte_les_trois_modes(self):
+        for mode in ("off", "disc", "track"):
+            self.p.set_repeat(mode)
+            self.assertEqual(self.p.repeat, mode)
+
+    async def test_set_repeat_refuse_un_autre_mode(self):
+        self.p.set_repeat("track")
+        with self.assertRaises(PlayerError):
+            self.p.set_repeat("loop")
+        self.assertEqual(self.p.repeat, "track")
+
+    async def test_status_porte_le_mode_de_repetition(self):
+        self.p.set_repeat("disc")
+        self.assertEqual(self.p.status(TRACKS)["repeat"], "disc")   # arrêté
+        self.reader_sectors = 0
+        await self.p.play(TRACKS, 1)
+        await asyncio.sleep(0.01)
+        self.assertEqual(self.p.status(TRACKS)["repeat"], "disc")   # en lecture
+
+    async def test_repetition_off_s_arrete_en_fin_de_disque(self):
+        await self.p.play(TRACKS, 1)
+        await self.wait_end()
+        self.assertEqual(self.p.state, "stopped")
+        self.assertEqual(len(self.readers), 1)
+
+    async def test_repetition_disque_reboucle_au_debut(self):
+        self.p.set_repeat("disc")
+        self.silent_after_first = True
+        await self.p.play(TRACKS, 2, seconds=1.0)
+        await self.wait_boucle(2)
+        self.assertEqual(self.readers[1].args,
+                         ["cdparanoia", "-q", "-r", "-d", "/dev/sr0", "1[.0]-", "-"])
+        self.assertEqual(self.p.state, "playing")
+        st = self.p.status(TRACKS)
+        self.assertEqual((st["track"], st["seconds"]), (1, 0.0))
+        await self.p.stop()
+
+    async def test_repetition_piste_ne_joue_que_la_piste(self):
+        self.p.set_repeat("track")
+        self.disc_tracks = SMALL
+        self.silent_after_first = True
+        await self.p.play(SMALL, 1)
+        await self.wait_boucle(2)
+        self.assertEqual(bytes(self.sinks[0].stdin.buf), SOUND[:10 * disc.SECTOR])
+        self.assertTrue(self.sinks[0].stdin.closed)
+        self.assertEqual(self.readers[1].args[5], "1[.0]-")
+        self.assertEqual(self.p.state, "playing")
+        await self.p.stop()
+
+    async def test_repetition_piste_coupe_un_bloc_qui_chevauche(self):
+        patch = mock.patch.object(player, "CHUNK", 3136)   # 1,33 secteur : 7,5 blocs par piste
+        patch.start()
+        self.addCleanup(patch.stop)
+        self.p.set_repeat("track")
+        self.disc_tracks = SMALL
+        self.silent_after_first = True
+        await self.p.play(SMALL, 1)
+        await self.wait_boucle(2)
+        self.assertEqual(bytes(self.sinks[0].stdin.buf), SOUND[:10 * disc.SECTOR])
+        self.assertEqual(self.readers[1].args[5], "1[.0]-")
+        await self.p.stop()
+
+    async def test_repetition_piste_depuis_la_piste_2(self):
+        self.p.set_repeat("track")
+        self.silent_after_first = True
+        await self.p.play(TRACKS, 2, seconds=1.0)   # secteur absolu 225, fin de piste 300
+        await self.wait_boucle(2)
+        self.assertEqual(bytes(self.sinks[0].stdin.buf), SOUND[225 * disc.SECTOR:300 * disc.SECTOR])
+        self.assertEqual(self.readers[1].args[5], "2[.0]-")
+        st = self.p.status(TRACKS)
+        self.assertEqual((st["track"], st["seconds"]), (2, 0.0))
+        await self.p.stop()
+
+    async def test_repetition_piste_activee_en_cours_de_lecture(self):
+        self.silent_after_first = True
+
+        def passe_en_piste(n):
+            if n == 3:
+                self.p.set_repeat("track")
+
+        self.write_hook = passe_en_piste
+        await self.p.play(TRACKS, 1)   # mode "off" jusqu'au 3e bloc
+        await self.wait_boucle(2)
+        # Les 3 premiers secteurs passent en "off", le reste en "track" : la piste 1 seule.
+        self.assertEqual(bytes(self.sinks[0].stdin.buf), SOUND[:150 * disc.SECTOR])
+        self.assertEqual(self.readers[1].args[5], "1[.0]-")
+        await self.p.stop()
+
+    async def test_repetition_lecteur_muet_ne_boucle_pas(self):
+        self.p.set_repeat("disc")
+        self.reader_sectors = 0
+        self.reader_hold = False
+        await self.p.play(TRACKS, 1)
+        await self.wait_end()
+        self.assertEqual(self.p.state, "stopped")
+        self.assertEqual(self.p.error, "Le disque ne se lit pas.")
+        await asyncio.sleep(0.01)
+        self.assertEqual(len(self.readers), 1)
+
+    async def test_stop_pendant_la_boucle(self):
+        self.p.set_repeat("disc")
+        self.sink_hold = True       # la sortie ne finit jamais : on attend dedans
+        await self.p.play(TRACKS, 1)
+        await asyncio.sleep(0.01)
+        self.assertTrue(self.sinks[0].stdin.closed)
+        await self.p.stop()
+        await asyncio.sleep(0.01)
+        self.assertEqual(self.p.state, "stopped")
+        self.assertIsNone(self.p.error)
+        self.assertEqual(len(self.readers), 1)
+
+    async def test_stop_garde_le_mode_de_repetition(self):
+        self.p.set_repeat("track")
+        self.reader_sectors = 3
+        await self.p.play(TRACKS, 1, seconds=0.0)
+        await asyncio.sleep(0.01)
+        await self.p.stop()
+        self.assertEqual(self.p.state, "stopped")
+        self.assertEqual(self.p.repeat, "track")
 
 
 if __name__ == "__main__":

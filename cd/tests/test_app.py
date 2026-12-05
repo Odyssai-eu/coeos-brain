@@ -11,6 +11,7 @@ from fastapi.testclient import TestClient  # noqa: E402
 
 import app  # noqa: E402
 import disc  # noqa: E402
+import meta  # noqa: E402
 import player  # noqa: E402
 
 SECTOR = disc.SECTOR
@@ -62,6 +63,13 @@ class FakePlayer:
         self.calls = []
         self.state = "stopped"
         self.error = None
+        self.repeat = "off"
+
+    def set_repeat(self, mode):
+        self.calls.append(("repeat", mode))
+        if mode not in player.REPEAT_MODES:
+            raise player.PlayerError("mode de répétition inconnu")
+        self.repeat = mode
 
     async def play(self, tracks, number, seconds=0.0):
         self.calls.append(("play", number, seconds))
@@ -81,7 +89,7 @@ class FakePlayer:
 
     def status(self, tracks):
         return {"state": self.state, "track": None, "seconds": 0,
-                "duration": 0, "error": self.error}
+                "duration": 0, "error": self.error, "repeat": self.repeat}
 
 
 class AppTest(unittest.TestCase):
@@ -446,6 +454,188 @@ class PlayerApiTest(unittest.TestCase):
         r = self.client.post("/api/eject")
         self.assertEqual(r.status_code, 200)
         self.assertEqual(app._epoch, before + 1)
+
+    def test_repeat_disc(self):
+        r = self.client.post("/api/player/repeat", json={"mode": "disc"})
+        self.assertEqual(r.status_code, 200)
+        self.assertEqual(self.fake.calls, [("repeat", "disc")])
+        self.assertEqual(r.json()["repeat"], "disc")
+
+    def test_repeat_mode_inconnu_400(self):
+        r = self.client.post("/api/player/repeat", json={"mode": "boucle"})
+        self.assertEqual(r.status_code, 400)
+        self.assertEqual(r.json()["detail"], "mode de répétition inconnu")
+        # Corps absent : mode None, refusé pareil.
+        r = self.client.post("/api/player/repeat")
+        self.assertEqual(r.status_code, 400)
+        self.assertEqual(self.fake.repeat, "off")
+
+
+FOUND = {"found": True, "album": "Album", "artist": "Artiste", "year": "1999",
+         "titles": ["Un", "Deux"], "cover_release": "mbid-1"}
+NOT_FOUND = {"found": False, "album": "", "artist": "", "year": "",
+             "titles": [], "cover_release": None}
+JPEG = b"\xff\xd8\xff fausse pochette"
+
+
+class FakeLookup:
+    """Remplace app.lookup : note les pistes reçues, répond ce qu'on lui donne."""
+
+    def __init__(self, result):
+        self.result = result
+        self.error = None
+        self.calls = []
+
+    async def __call__(self, tracks):
+        self.calls.append(tracks)
+        if self.error is not None:
+            raise self.error
+        return self.result
+
+
+class FakeCover:
+    """Remplace app.fetch_cover : note les identifiants reçus, renvoie self.data."""
+
+    def __init__(self):
+        self.data = JPEG
+        self.calls = []
+
+    async def __call__(self, mbid):
+        self.calls.append(mbid)
+        return self.data
+
+
+class DiscInfoApiTest(unittest.TestCase):
+    def setUp(self):
+        app._toc = None
+        app._info = None
+        app._cover = None
+        self.saved_state = (app._epoch, app._streams)
+        app._epoch = 0
+        app._streams = 0
+        self.addCleanup(self.restore_state)
+        self.disc_present = True
+        self.lookup = FakeLookup(FOUND)
+        self.cover = FakeCover()
+
+        def toc():
+            if not self.disc_present:
+                return {"present": False, "id": None, "tracks": [], "seconds": 0}
+            return fake_toc()
+
+        patches = [
+            mock.patch.object(app, "lookup", new=self.lookup),
+            mock.patch.object(app, "fetch_cover", new=self.cover),
+            mock.patch.object(disc, "toc", new=toc),
+        ]
+        for patcher in patches:
+            patcher.start()
+            self.addCleanup(patcher.stop)
+        self.client = TestClient(app.app)
+
+    def restore_state(self):
+        app._epoch, app._streams = self.saved_state
+
+    def test_info_trouve(self):
+        r = self.client.get("/api/disc/info")
+        self.assertEqual(r.status_code, 200)
+        self.assertEqual(r.json(), {
+            "id": "deadbeef", "found": True, "reason": "",
+            "album": "Album", "artist": "Artiste", "year": "1999",
+            "titles": ["Un", "Deux"], "cover": True,
+        })
+        self.assertEqual(self.lookup.calls, [FAKE_TOC["tracks"]])
+
+    def test_info_cachee(self):
+        self.client.get("/api/disc/info")
+        r = self.client.get("/api/disc/info")
+        self.assertTrue(r.json()["found"])
+        self.assertEqual(len(self.lookup.calls), 1)
+
+    def test_info_inconnue_cachee(self):
+        self.lookup.result = NOT_FOUND
+        r = self.client.get("/api/disc/info")
+        self.assertEqual(r.status_code, 200)
+        body = r.json()
+        self.assertFalse(body["found"])
+        self.assertEqual(body["reason"], "unknown")
+        self.assertEqual(body["titles"], [])
+        self.assertFalse(body["cover"])
+        self.client.get("/api/disc/info")
+        self.assertEqual(len(self.lookup.calls), 1)
+
+    def test_info_hors_ligne_pas_cachee(self):
+        self.lookup.error = meta.MetaError("le service ne répond pas : test")
+        r = self.client.get("/api/disc/info")
+        self.assertEqual(r.status_code, 200)
+        self.assertFalse(r.json()["found"])
+        self.assertEqual(r.json()["reason"], "offline")
+        # Pas de réponse gardée : la prochaine demande relance la recherche.
+        self.lookup.error = None
+        r = self.client.get("/api/disc/info")
+        self.assertEqual(len(self.lookup.calls), 2)
+        self.assertTrue(r.json()["found"])
+        self.assertEqual(r.json()["reason"], "")
+
+    def test_info_disque_change(self):
+        self.client.get("/api/disc/info")
+        changed = fake_toc()
+        changed["id"] = "cafe0001"
+        changed["tracks"] = [{"number": 1, "sectors": 5, "begin": 0, "seconds": 0.07}]
+        app._toc = changed
+        r = self.client.get("/api/disc/info")
+        self.assertEqual(r.json()["id"], "cafe0001")
+        self.assertEqual(len(self.lookup.calls), 2)
+        self.assertEqual(self.lookup.calls[1], changed["tracks"])
+
+    def test_info_sans_disque_404(self):
+        self.disc_present = False
+        r = self.client.get("/api/disc/info")
+        self.assertEqual(r.status_code, 404)
+        self.assertEqual(self.lookup.calls, [])
+
+    def test_pochette_200(self):
+        self.client.get("/api/disc/info")
+        r = self.client.get("/api/cover/deadbeef")
+        self.assertEqual(r.status_code, 200)
+        self.assertEqual(r.headers["content-type"], "image/jpeg")
+        self.assertEqual(r.content, JPEG)
+        self.assertEqual(self.cover.calls, ["mbid-1"])
+
+    def test_pochette_gardee(self):
+        self.client.get("/api/disc/info")
+        self.client.get("/api/cover/deadbeef")
+        r = self.client.get("/api/cover/deadbeef")
+        self.assertEqual(r.content, JPEG)
+        self.assertEqual(self.cover.calls, ["mbid-1"])
+
+    def test_pochette_absente_pas_gardee(self):
+        self.cover.data = None
+        self.client.get("/api/disc/info")
+        r = self.client.get("/api/cover/deadbeef")
+        self.assertEqual(r.status_code, 404)
+        r = self.client.get("/api/cover/deadbeef")
+        self.assertEqual(r.status_code, 404)
+        self.assertEqual(self.cover.calls, ["mbid-1", "mbid-1"])
+
+    def test_pochette_autre_disque_404(self):
+        self.client.get("/api/disc/info")
+        r = self.client.get("/api/cover/ffffffff")
+        self.assertEqual(r.status_code, 404)
+        self.assertEqual(self.cover.calls, [])
+
+    def test_pochette_sans_cover_release_404(self):
+        self.lookup.result = {**FOUND, "cover_release": None}
+        self.client.get("/api/disc/info")
+        r = self.client.get("/api/cover/deadbeef")
+        self.assertEqual(r.status_code, 404)
+        self.assertEqual(self.cover.calls, [])
+
+    def test_pochette_avant_info_404(self):
+        r = self.client.get("/api/cover/deadbeef")
+        self.assertEqual(r.status_code, 404)
+        self.assertEqual(self.cover.calls, [])
+        self.assertEqual(self.lookup.calls, [])
 
 
 if __name__ == "__main__":
