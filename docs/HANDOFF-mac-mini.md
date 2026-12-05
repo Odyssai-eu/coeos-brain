@@ -177,7 +177,11 @@ curl -s http://memory.local:8767/documents/pipeline_status
    s'éteint dès que la box a un câble ou un wifi. Le profil NetworkManager
    `coeos-hotspot` est le réglage (pas de profil = module éteint). Règle de l'image
    d'administration : son `nmcli` ne doit jamais être plus récent que le
-   NetworkManager de l'hôte (base Debian 12 fixée dans `admin/Dockerfile`). Puis
+   NetworkManager de l'hôte (base Debian 12 fixée dans `admin/Dockerfile`). Au
+   démarrage à froid sans câble, la box attend le câble deux minutes avant de
+   lancer Docker (1 min 56 mesurée le 05/12), donc le hotspot paraît après plus
+   de trois minutes : `sudo scripts/cable-facultatif.sh`, une fois, déclare le
+   câble facultatif dans netplan et supprime cette attente. Puis
    installer le client (hooks Coeos Memory + extension) selon §5 de
    `docs/memoire-partagee-obsidian-claude.md` — ce fichier est dans le dépôt
    `shared-memory` (sur la box : `~/shared-memory/docs/`), pas dans `coeos-brain`.
