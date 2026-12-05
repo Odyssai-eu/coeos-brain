@@ -22,6 +22,11 @@ UP_AFTER = 3                   # regards hors reseau de suite avant d'allumer
 DOWN_AFTER = 2                 # regards en reseau de suite avant d'eteindre
 log = logging.getLogger("admin.hotspot")
 
+# Sans ce reglage, NetworkManager annonce aussi le WPA3 (SAE) sur un profil
+# wpa-psk : les appareils Apple le choisissent, la carte ne le tient pas, et ils
+# refusent le mot de passe pourtant juste. "pmf disable" laisse le WPA2 seul.
+WPA2_SEUL = ("wifi-sec.pmf", "disable")
+
 DEVICE_FIELDS = ("GENERAL.DEVICE,GENERAL.TYPE,GENERAL.STATE,GENERAL.CONNECTION,"
                  "WIRED-PROPERTIES.CARRIER,IP4.ADDRESS")
 
@@ -171,7 +176,8 @@ def enable(password, run: Run = run_nmcli) -> dict:
     """Cree ou met a jour le profil coeos-hotspot avec ce mot de passe."""
     validate_password(password)
     if profile(run) is not None:
-        code, _, err = run("con", "modify", CON, "wifi-sec.psk", password)
+        code, _, err = run("con", "modify", CON, "wifi-sec.psk", password,
+                           *WPA2_SEUL)
         if code != 0:
             raise _echec(err, password)
         # Le veilleur le rallumera avec le nouveau mot de passe si la box est hors reseau.
@@ -185,7 +191,7 @@ def enable(password, run: Run = run_nmcli) -> dict:
             "ipv4.method", "shared", "ipv6.method", "disabled",
             "wifi-sec.key-mgmt", "wpa-psk", "wifi-sec.proto", "rsn",
             "wifi-sec.pairwise", "ccmp", "wifi-sec.group", "ccmp",
-            "wifi-sec.psk", password)
+            "wifi-sec.psk", password, *WPA2_SEUL)
         if code != 0:
             raise _echec(err, password)
     return status(run)

@@ -274,6 +274,15 @@ class EnableTests(unittest.TestCase):
         self.assertEqual(valeur(args, "ssid"), "coeos-hotspot")
         self.assertEqual(valeur(args, "wifi-sec.psk"), "motdepasse123")
 
+    def test_enable_cree_un_hotspot_en_wpa2_seul(self):
+        # Sans "pmf disable", NetworkManager annonce aussi le WPA3 et les
+        # appareils Apple refusent le mot de passe (vu sur la box le 2026-12-05).
+        fake = FakeNmcli(interface=None)
+        hotspot.enable("motdepasse123", run=fake)
+        args = [c for c in fake.calls if c[:2] == ("con", "add")][0]
+        self.assertEqual(valeur(args, "wifi-sec.pmf"), "disable")
+        self.assertEqual(valeur(args, "wifi-sec.key-mgmt"), "wpa-psk")
+
     def test_enable_mot_de_passe_trop_court_n_appelle_rien(self):
         fake = FakeNmcli(interface=None)
         with self.assertRaises(hotspot.HotspotError):
@@ -283,7 +292,9 @@ class EnableTests(unittest.TestCase):
     def test_enable_avec_profil_modifie_le_mot_de_passe_puis_coupe(self):
         fake = FakeNmcli(interface=HOTSPOT)
         hotspot.enable("motdepasse123", run=fake)
-        self.assertIn(("con", "modify", CON, "wifi-sec.psk", "motdepasse123"), fake.calls)
+        # Le changement de mot de passe remet aussi un ancien profil en WPA2 seul.
+        self.assertIn(("con", "modify", CON, "wifi-sec.psk", "motdepasse123",
+                       "wifi-sec.pmf", "disable"), fake.calls)
         self.assertIn(("con", "down", CON), fake.calls)
         self.assertEqual([c for c in fake.calls if c[:2] == ("con", "add")], [])
 
