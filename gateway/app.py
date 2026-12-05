@@ -41,7 +41,8 @@ STATUSES = ("queued", "processing", "done", "failed", "deleting")
 DB_ESSAIS = 30
 DB_ATTENTE = 2
 # Chemins servis sans jeton : pages statiques, sans secret (/clip a son propre jeton).
-PUBLIC_PATHS = ("/", "/health", "/clip")
+# /cd renvoie vers le lecteur de CD : un lien suivi ne porte pas d en-tete.
+PUBLIC_PATHS = ("/", "/health", "/clip", "/cd")
 # Recherche et lecture depuis la page de la box (memes fonctions que Claude).
 SEARCH_MAX_CHARS = 500
 SEARCH_LIMIT = 8

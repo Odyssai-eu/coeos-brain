@@ -126,5 +126,76 @@ class GetHomeTests(unittest.TestCase):
         self.assertEqual(reponse.json(), {"error": "page des documents absente"})
 
 
+
+class GetCdTests(unittest.TestCase):
+    """GET /cd : renvoi vers le lecteur de CD s'il tourne, page « éteint » sinon."""
+
+    def setUp(self):
+        app = FastAPI()
+        app.include_router(home.router)
+        self.client = TestClient(app, follow_redirects=False)
+        patcher = mock.patch.object(config, "get", return_value="")
+        patcher.start()
+        self.addCleanup(patcher.stop)
+
+    def _get(self, host, allume):
+        with mock.patch.object(home, "cd_running", return_value=allume) as sonde:
+            reponse = self.client.get("/cd", headers={"host": host})
+        return reponse, sonde
+
+    def test_allume_renvoie_vers_le_port_du_lecteur(self):
+        reponse, _ = self._get("memory.local", True)
+        self.assertEqual(reponse.status_code, 302)
+        self.assertEqual(reponse.headers["location"], "http://memory.local:8090/")
+        self.assertEqual(reponse.headers["cache-control"], "no-store")
+
+    def test_le_renvoi_garde_le_nom_demande(self):
+        for host, attendu in (("192.168.1.20", "http://192.168.1.20:8090/"),
+                              ("nautilus.local:80", "http://nautilus.local:8090/"),
+                              ("[fe80::1]", "http://[fe80::1]:8090/")):
+            with self.subTest(host=host):
+                reponse, _ = self._get(host, True)
+                self.assertEqual(reponse.status_code, 302)
+                self.assertEqual(reponse.headers["location"], attendu)
+
+    def test_eteint_le_dit_sans_renvoyer(self):
+        reponse, _ = self._get("memory.local", False)
+        self.assertEqual(reponse.status_code, 503)
+        self.assertNotIn("location", reponse.headers)
+        self.assertEqual(reponse.headers["content-type"], "text/html; charset=utf-8")
+        self.assertIn("Le lecteur de CD est éteint", reponse.text)
+        self.assertIn("module.sh cd on", reponse.text)
+        self.assertNotIn("__NONCE__", reponse.text)
+        nonce = re.search(r'nonce="([^"]+)"', reponse.text).group(1)
+        self.assertIn("'nonce-%s'" % nonce, reponse.headers["content-security-policy"])
+
+    def test_nom_etranger_refuse_sans_sonder(self):
+        reponse, sonde = self._get("evil.example.com", True)
+        self.assertEqual(reponse.status_code, 403)
+        self.assertNotIn("location", reponse.headers)
+        sonde.assert_not_called()
+
+
+class CdRunningTests(unittest.TestCase):
+    def test_reponse_200(self):
+        faux = mock.MagicMock()
+        faux.__enter__.return_value.status = 200
+        with mock.patch("urllib.request.urlopen", return_value=faux) as ouvre:
+            self.assertTrue(home.cd_running())
+        self.assertEqual(ouvre.call_args.args[0], home.CD_PING)
+
+    def test_module_eteint_ou_muet(self):
+        for erreur in (OSError("nom inconnu"), TimeoutError()):
+            with self.subTest(erreur=type(erreur).__name__):
+                with mock.patch("urllib.request.urlopen", side_effect=erreur):
+                    self.assertFalse(home.cd_running())
+
+    def test_autre_code(self):
+        faux = mock.MagicMock()
+        faux.__enter__.return_value.status = 500
+        with mock.patch("urllib.request.urlopen", return_value=faux):
+            self.assertFalse(home.cd_running())
+
+
 if __name__ == "__main__":
     unittest.main()

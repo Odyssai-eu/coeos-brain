@@ -39,7 +39,7 @@ button:active:not(:disabled) { transform:translateY(1px); }
 :focus-visible { outline:2px solid var(--accent); outline-offset:2px; }
 a.ghostlink { color:var(--accent); border:1px solid var(--line); padding:6px 12px;
               border-radius:6px; text-decoration:none; white-space:nowrap; font-size:13px; }
-.toplinks { display:flex; gap:8px; }
+.toplinks { display:flex; gap:8px; flex-wrap:wrap; }
 .msg { font-size:12px; }
 .msg.ko { color:var(--ko); }
 .drop { border:1px dashed var(--line); border-radius:8px; padding:26px 16px; text-align:center;
@@ -143,6 +143,7 @@ a.ttl.notelink:hover { color:var(--accent); }
   <h1>Mémoire <span id="host" class="dim"></span></h1>
   <nav class="toplinks" aria-label="Accès">
     <a id="wiki" class="ghostlink" href="#note=knowledge%2Findex.md">Wiki</a>
+    <a id="cd" class="ghostlink" href="/cd" hidden>Lecteur de CD</a>
     <a id="admin" class="ghostlink">Administration</a>
   </nav>
 </header>
@@ -259,7 +260,7 @@ const S = {
 };
 
 const el = {
-  host: $('#host'), admin: $('#admin'), banner: $('#banner'),
+  host: $('#host'), admin: $('#admin'), cd: $('#cd'), banner: $('#banner'),
   tokenbar: $('#tokenbar'), tokeninput: $('#tokeninput'), tokensave: $('#tokensave'),
   tokenmsg: $('#tokenmsg'), drop: $('#drop'), pick: $('#pick'), file: $('#file'),
   text: $('#text'), send: $('#send'), sends: $('#sends'), clear: $('#clear'),
@@ -1339,6 +1340,10 @@ function init() {
   el.host.textContent = location.hostname || '';
   if (location.hostname) el.admin.href = 'http://' + location.hostname + ':8080';
   else el.admin.hidden = true;
+  // Le lien du lecteur de CD ne se montre que si le module est allumé : /cd renvoie alors ailleurs.
+  fetch('/cd', {redirect: 'manual'})
+    .then(r => { el.cd.hidden = r.type !== 'opaqueredirect'; })
+    .catch(() => {});
 
   let saved = '';
   try { saved = localStorage.getItem('brain-token') || ''; } catch (e) { saved = ''; }

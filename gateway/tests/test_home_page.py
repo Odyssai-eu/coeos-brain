@@ -124,6 +124,11 @@ class HomePageStaticTest(unittest.TestCase):
                       self.html)
         self.assertIn("call('DELETE', '/note?path=' + encodeURIComponent(note.path))", self.html)
 
+    def test_lien_vers_le_lecteur_de_cd_cache_par_defaut(self):
+        self.assertIn('<a id="cd" class="ghostlink" href="/cd" hidden>Lecteur de CD</a>', self.html)
+        self.assertIn("fetch('/cd', {redirect: 'manual'})", self.html)
+        self.assertIn("el.cd.hidden = r.type !== 'opaqueredirect';", self.html)
+
     def test_lien_permanent_vers_le_wiki(self):
         self.assertIn('<a id="wiki" class="ghostlink" href="#note=knowledge%2Findex.md">Wiki</a>',
                       self.html)
