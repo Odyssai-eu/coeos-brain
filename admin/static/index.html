@@ -246,20 +246,22 @@ async function updApply(){
 
 /* ---------------- wifi ---------------- */
 let HOTSPOT = null; // état du hotspot de première connexion (jamais le mot de passe)
+// Le champ du mot de passe est en clair, exprès : une faute de frappe invisible
+// donne un hotspot que personne ne peut rejoindre. L'API ne le renvoie jamais.
 function hotspotCard(h){
   const head = '<h2>Hotspot de première connexion</h2>';
   if (!h.available) return `<div class="card">${head}
     <p class="dim">Le hotspot demande deux cartes wifi : une pour le hotspot, une pour le wifi de la maison.</p></div>`;
   if (!h.enabled) return `<div class="card">${head}
     <p class="dim">Sans câble ni wifi, la box ouvre le réseau « ${esc(h.ssid)} » : on s'y connecte pour lui choisir un wifi.</p>
-    <div class="row"><input id="hspwd" class="grow" type="password" autocomplete="new-password"
+    <div class="row"><input id="hspwd" class="grow" type="text" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false"
       placeholder="mot de passe du hotspot, 8 à 63 caractères">
       <button class="act" onclick="hotspotSave()">Activer</button></div></div>`;
   return `<div class="card">${head}
     <div class="row"><span class="grow">${esc(h.ssid)} <span class="dim">${esc(h.interface||'')}</span></span>
       ${h.active ? '<span class="pill up">allumé</span>' : '<span class="pill idle">en veille</span>'}</div>
     <p class="dim">S'allume quand la box n'a ni câble ni wifi, s'éteint dès qu'elle retrouve le réseau.</p>
-    <div class="row"><input id="hspwd" class="grow" type="password" autocomplete="new-password"
+    <div class="row"><input id="hspwd" class="grow" type="text" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false"
       placeholder="nouveau mot de passe, 8 à 63 caractères">
       <button class="ghost" onclick="hotspotSave()">Changer</button>
       <button class="ghost" onclick="hotspotOff()">Désactiver</button></div></div>`;
