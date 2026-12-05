@@ -125,6 +125,8 @@ services:
     profiles: ["cd"]
     devices:
       - /dev/sr0:/dev/sr0
+      # la carte son de la box, pour la sortie « La box »
+      - /dev/snd:/dev/snd
     ports:
       - "8090:8090"
 

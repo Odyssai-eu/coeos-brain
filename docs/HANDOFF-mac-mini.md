@@ -52,7 +52,7 @@ mises à jour. `~/coeos-brain` sur la box en est un clone arrêté sur une étiq
 | `brain-lightrag` | build `lightrag/` (py3.11-slim + `numpy<2` + `lightrag-hku[api]==1.4.16`) | 8767 | mémoire sémantique + webui embarquée (volume `lightrag-data` → `/data`) |
 | `brain-admin` | build `admin/` (FastAPI + statique) | 8080 | UI d'administration (monte `/brain`, docker.sock, D-Bus, NM ; `apparmor=unconfined`) |
 | `brain-embedder` | build `embedder/` (fastembed) | 8600 interne | **inactif** : profil `--profile local-embedder`, réservé aux hôtes modernes |
-| `brain-cd` | build `cd/` (FastAPI + cdparanoia) | 8090 | **module, éteint par défaut** : lecteur de CD audio en page web, lit `/dev/sr0`. `scripts/module.sh cd on` / `off` ; la règle : allumé tant que son conteneur existe |
+| `brain-cd` | build `cd/` (FastAPI + cdparanoia) | 8090 | **module, éteint par défaut** : lecteur de CD audio en page web, lit `/dev/sr0`, joue dans le navigateur ou sur la carte son (`/dev/snd`, volume général coupé au démarrage : le service le rouvre à la lecture). `scripts/module.sh cd on` / `off` ; la règle : allumé tant que son conteneur existe |
 
 **Config LightRAG** (env du compose) : LLM `qwen/qwen3-30b-a3b-instruct-2507` via
 `https://openrouter.ai/api/v1` ; embeddings `baai/bge-m3` (dim 1024) via OpenRouter
