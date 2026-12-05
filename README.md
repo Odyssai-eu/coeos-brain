@@ -117,6 +117,7 @@ au premier démarrage de l'admin. Ensuite, c'est la page qui fait foi.
 | admin | build `admin/` (FastAPI + UI statique) | **8080** | administration de la box : WiFi, clés, modèles, services, mises à jour |
 | postgres | `pgvector/pgvector:pg17` | (interne) | base de la gateway : catalogue et file de travaux |
 | gateway | build `gateway/` (FastAPI) | **80** | porte d'entrée `POST /inbox` (fichier, URL, texte) |
+| cd | build `cd/` (FastAPI + cdparanoia) | 8090 | module éteint par défaut : lecteur de CD audio en page web. `scripts/module.sh cd on` l'allume, `off` l'éteint ; un module allumé est reconstruit par les mises à jour |
 
 Par défaut, l'embedder est **OpenRouter** (`baai/bge-m3`, dim 1024 — même
 espace vectoriel que le bge-m3 local des corpus existants). Le Mac mini 2010

@@ -116,6 +116,18 @@ services:
       - /etc/NetworkManager:/etc/NetworkManager
       - /var/run/docker.sock:/var/run/docker.sock
 
+  # Module éteint par défaut : lecteur de CD audio en page web, port 8090.
+  # L'allumer : scripts/module.sh cd on (demande un lecteur optique sur l'hôte).
+  cd:
+    build: ./cd
+    container_name: brain-cd
+    restart: unless-stopped
+    profiles: ["cd"]
+    devices:
+      - /dev/sr0:/dev/sr0
+    ports:
+      - "8090:8090"
+
 volumes:
   forgejo-data:
   lightrag-data:

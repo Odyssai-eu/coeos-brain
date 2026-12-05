@@ -95,7 +95,7 @@ def git_subcommands(run: FakeRun) -> list[str]:
 
 def compose_calls(run: FakeRun) -> list[tuple[list[str], dict]]:
     return [(args, kwargs) for args, kwargs in run.calls
-            if args[:3] == ["docker", "compose", "-p"]]
+            if args[:3] == ["docker", "compose", "-p"] and "up" in args]
 
 
 class TmpCase(unittest.TestCase):
@@ -572,6 +572,8 @@ class ApplyTests(UpdateCase):
         self.rev_parse_error = False
         self.fetch_error = None
         self.compose_outcomes = []  # par appel : None = succes, texte ou exception = echec
+        self.profiles = ""          # sortie de docker compose config --profiles
+        self.services = "admin\ngateway\n"   # services dont un conteneur existe
         self.run.handler = self.handler
 
     def handler(self, args, kwargs):
@@ -587,6 +589,10 @@ class ApplyTests(UpdateCase):
                 return ""
             if sub.startswith("checkout"):
                 return ""
+        if args[:2] == ["docker", "compose"] and args[-2:] == ["config", "--profiles"]:
+            return self.profiles
+        if args[:3] == ["docker", "ps", "-a"]:
+            return self.services
         if args[:3] == ["docker", "compose", "-p"]:
             outcome = self.compose_outcomes.pop(0) if self.compose_outcomes else None
             if isinstance(outcome, BaseException):
@@ -630,6 +636,23 @@ class ApplyTests(UpdateCase):
         self.assertEqual(state["state"], "failed")
         self.assertEqual(state["message"], "Mise à jour non commencée.")
         self.assertEqual(state["error"], "la box travaille encore : indexation en cours")
+
+    def test_un_module_allume_est_reconstruit_avec_son_profil(self):
+        # Allume = son conteneur existe. Le profil local-embedder ne porte pas le
+        # nom d un service : il n est pas un module, la mise a jour l ignore.
+        self.profiles = "cd\nlocal-embedder\n"
+        self.services = "admin\ngateway\ncd\nembedder\n"
+        self.assertEqual(update.apply(self.root, "v1.2.0", "coeos-brain"), 0)
+        self.assertEqual([args for args, _ in compose_calls(self.run)], [
+            ["docker", "compose", "-p", "coeos-brain", "--profile", "cd",
+             "up", "-d", "--build", "--remove-orphans"]])
+
+    def test_un_module_eteint_reste_eteint(self):
+        self.profiles = "cd\n"
+        self.assertEqual(update.apply(self.root, "v1.2.0", "coeos-brain"), 0)
+        self.assertEqual([args for args, _ in compose_calls(self.run)], [
+            ["docker", "compose", "-p", "coeos-brain", "up", "-d", "--build",
+             "--remove-orphans"]])
 
     def test_compose_failure_rolls_back(self):
         update.write_status(self.root, current="v1.1.0")

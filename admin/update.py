@@ -331,8 +331,23 @@ def _rollback(root: Path, previous: str, project: str, error: str) -> int:
     return 1
 
 
+def active_modules(root: Path, project: str) -> list[str]:
+    """Modules allumes. Une regle : un module est un service dont le profil
+    compose porte le meme nom, et il est allume tant que son conteneur existe
+    (scripts/module.sh le cree et le supprime). Aucun fichier de reglages."""
+    profiles = set(run(["docker", "compose", "-p", project, "config", "--profiles"],
+                       cwd=root).split())
+    services = set(run(["docker", "ps", "-a",
+                        "--filter", f"label=com.docker.compose.project={project}",
+                        "--format", '{{.Label "com.docker.compose.service"}}']).split())
+    return sorted(profiles & services)
+
+
 def _compose(root: Path, project: str) -> None:
-    run(["docker", "compose", "-p", project, "up", "-d", "--build", "--remove-orphans"],
+    profiles = [arg for name in active_modules(root, project)
+                for arg in ("--profile", name)]
+    run(["docker", "compose", "-p", project, *profiles,
+         "up", "-d", "--build", "--remove-orphans"],
         cwd=root, timeout=COMPOSE_TIMEOUT)
 
 
