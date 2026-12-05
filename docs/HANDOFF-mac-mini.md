@@ -12,7 +12,7 @@ Ce document est l'**ops manual** de la box ; l'état produit/décisions est dans
 | RAM | **16 Go DDR3**, montées le 27/11 (15 Gi vus par l'OS, aucune erreur mémoire au boot). Détail des barrettes non lu : `dmidecode` demande sudo |
 | Disque | SSD 240 Go. `/` = 232 Go (`lvextend -l +100%FREE` + `resize2fs` déjà appliqués), ~12 Go utilisés |
 | OS | Ubuntu Server 24.04.3 LTS, kernel 6.8.0-151-generic au 27/11 (suit `unattended-upgrades`), ext4 + LVM (`ubuntu-vg/ubuntu-lv`) |
-| Réseau | Ethernet `enp4s0f0` (networkd, **unmanaged par NetworkManager**), WiFi `wlp3s0b1` (NM, brcmsmac, disconnectée par défaut). Hostname `memory`, mDNS `memory.local` (publié par avahi sur la box : marche sur tout réseau). `memory.lan` n'existe que chez Sophie, c'est le DNS de son routeur |
+| Réseau | Ethernet `enp4s0f0` (networkd, **unmanaged par NetworkManager**), WiFi `wlp3s0b1` (NM, brcmsmac, disconnectée par défaut), plus un dongle USB `wlx38a28cc23407` (RT5370, 2,4 GHz) ajouté le 05/12 pour le hotspot de première connexion (§7.3). Hostname `memory`, mDNS `memory.local` (publié par avahi sur la box : marche sur tout réseau). `memory.lan` n'existe que chez Sophie, c'est le DNS de son routeur |
 | IP | **DHCP** : `.105` → `.106` → `.107` à ce jour. Avant tout diagnostic, retrouver la box : `arp -a | grep c8:bc:c8` (MAC `c8:bc:c8:a3:45:73`) ou `dns-sd -B _ssh._tcp local.` |
 | Uptime | redémarrée le 27/11 pour la RAM ; avant cela 4 j 17 h sans incident au 24/11 |
 
@@ -169,6 +169,15 @@ curl -s http://memory.local:8767/documents/pipeline_status
    reboot compris, et vérifier que la box répond toujours à `memory.local` (avahi peut
    se renommer `memory-2.local` avec deux interfaces sur le même réseau ; carte
    BCM43224 802.11n, WPA3 seul non vérifié). Puis
+   **Sans câble (depuis v0.17.0)** : si le hotspot est activé (onglet WiFi, carte
+   « Hotspot de première connexion », mot de passe de 8 à 63 caractères), la box sans
+   câble ni wifi ouvre au bout d'une minute le réseau `coeos-hotspot` sur le dongle ;
+   on s'y connecte, on ouvre `http://memory.local:8080` (ou `http://10.42.0.1:8080`),
+   onglet WiFi, et on choisit le wifi de la maison sur la carte interne. Le hotspot
+   s'éteint dès que la box a un câble ou un wifi. Le profil NetworkManager
+   `coeos-hotspot` est le réglage (pas de profil = module éteint). Règle de l'image
+   d'administration : son `nmcli` ne doit jamais être plus récent que le
+   NetworkManager de l'hôte (base Debian 12 fixée dans `admin/Dockerfile`). Puis
    installer le client (hooks Coeos Memory + extension) selon §5 de
    `docs/memoire-partagee-obsidian-claude.md` — ce fichier est dans le dépôt
    `shared-memory` (sur la box : `~/shared-memory/docs/`), pas dans `coeos-brain`.

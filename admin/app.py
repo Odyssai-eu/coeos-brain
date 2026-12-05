@@ -20,6 +20,7 @@ import time
 from contextlib import asynccontextmanager
 from pathlib import Path
 
+import hotspot
 import providers
 import update
 from fastapi import FastAPI, HTTPException, Request
@@ -29,7 +30,8 @@ from fastapi.staticfiles import StaticFiles
 BRAIN_DIR = Path("/brain")
 ENV_FILE = BRAIN_DIR / ".env"
 TOKEN_FILE = BRAIN_DIR / ".admin-token"
-STATIC_DIR = Path("/app/static")
+# A cote de ce fichier : /app/static dans l image, admin/static dans le depot.
+STATIC_DIR = Path(__file__).resolve().parent / "static"
 SERVICES = {"forgejo": "brain-forgejo", "lightrag": "brain-lightrag",
             "admin": "brain-admin", "gateway": "brain-gateway",
             "postgres": "brain-postgres"}
@@ -60,6 +62,9 @@ async def lifespan(_app: FastAPI):
     stop = threading.Event()
     threading.Thread(target=_update_watch, args=(stop,), daemon=True,
                      name="update-watch").start()
+    # Sans profil « coeos-hotspot » dans NetworkManager, ce veilleur ne fait rien.
+    threading.Thread(target=hotspot.watch, args=(stop,), daemon=True,
+                     name="hotspot-watch").start()
     try:
         yield
     finally:
@@ -146,14 +151,31 @@ def status() -> dict:
 
 
 # ---------------------------------------------------------------- wifi
+# La carte qui rejoint le wifi de la maison est celle que le hotspot ne prend
+# pas : aucun nom de carte en dur.
+def _hotspot(call):
+    try:
+        return call()
+    except hotspot.HotspotError as exc:
+        raise HTTPException(502, str(exc))
+
+
+def _wifi_client() -> str | None:
+    """Carte wifi qui sert de client ; None si la box n en a pas."""
+    prof = hotspot.profile()
+    return hotspot.client_interface(_hotspot(hotspot.devices),
+                                    prof["interface"] if prof else None)
+
+
 @app.get("/api/wifi/status")
 def wifi_status() -> dict:
+    client = _wifi_client()
     out = nmcli("-t", "-f", "DEVICE,TYPE,STATE,CONNECTION", "dev")
     wifi = [l.split(":") for l in out.splitlines() if ":wifi:" in l]
-    dev = wifi[0] if wifi else None
+    dev = next((d for d in wifi if d[0] == client), None)
     conns = nmcli("-t", "-f", "NAME,TYPE", "con", "show")
     saved = [l.split(":")[0] for l in conns.splitlines()
-             if l.endswith(":802-11-wireless")]
+             if l.endswith(":802-11-wireless") and l.split(":")[0] != hotspot.CON]
     return {"device": dev[0] if dev else None,
             "state": dev[2] if dev else "absent",
             "connected": dev[3] if dev and dev[2] == "connected" else None,
@@ -162,9 +184,12 @@ def wifi_status() -> dict:
 
 @app.get("/api/wifi/scan")
 def wifi_scan() -> list[dict]:
+    client = _wifi_client()
+    if not client:
+        return []
     out = nmcli("-t", "-f", "SSID,SIGNAL,SECURITY", "dev", "wifi", "list",
-                "--rescan", "auto", timeout=90)
-    seen, nets = set(), []
+                "ifname", client, "--rescan", "auto", timeout=90)
+    seen, nets = {hotspot.SSID}, []
     for line in out.splitlines():
         parts = line.rsplit(":", 2)
         if len(parts) != 3 or not parts[0] or parts[0] in seen:
@@ -182,7 +207,10 @@ async def wifi_connect(request: Request) -> dict:
     ssid, password = body.get("ssid", ""), body.get("password", "")
     if not ssid:
         raise HTTPException(400, "ssid requis")
-    args = ["dev", "wifi", "connect", ssid, "ifname", "wlp3s0b1"]
+    client = _wifi_client()
+    if not client:
+        raise HTTPException(409, "Aucune carte wifi libre sur cette box.")
+    args = ["dev", "wifi", "connect", ssid, "ifname", client]
     if password:
         args += ["password", password]
     out = nmcli(*args, timeout=120)
@@ -191,14 +219,43 @@ async def wifi_connect(request: Request) -> dict:
 
 @app.post("/api/wifi/disconnect")
 def wifi_disconnect() -> dict:
-    nmcli("dev", "disconnect", "wlp3s0b1")
+    client = _wifi_client()
+    if client:
+        nmcli("dev", "disconnect", client)
     return {"ok": True}
 
 
 @app.delete("/api/wifi/connections/{name}")
 def wifi_forget(name: str) -> dict:
+    if name == hotspot.CON:
+        raise HTTPException(400, "Le hotspot se désactive depuis sa propre carte.")
     nmcli("con", "delete", name)
     return {"ok": True}
+
+
+# ---------------------------------------------------------------- hotspot
+# Une regle : le hotspot s allume quand la box n a ni cable ni wifi, et s eteint
+# des qu elle a l un des deux (hotspot.py). Le module est eteint tant que le
+# profil NetworkManager n existe pas ; le mot de passe ne vit que dans ce profil.
+@app.get("/api/hotspot")
+def hotspot_get() -> dict:
+    return _hotspot(hotspot.status)
+
+
+@app.post("/api/hotspot")
+async def hotspot_set(request: Request) -> dict:
+    body = await request.json()
+    password = body.get("password") if isinstance(body, dict) else None
+    try:
+        hotspot.validate_password(password)
+    except hotspot.HotspotError as exc:
+        raise HTTPException(400, str(exc))
+    return _hotspot(lambda: hotspot.enable(password))
+
+
+@app.delete("/api/hotspot")
+def hotspot_off() -> dict:
+    return _hotspot(hotspot.disable)
 
 
 # ---------------------------------------------------------------- reglages
