@@ -130,8 +130,8 @@ matériel tout le calcul lourd (embeddings + extraction) passe par OpenRouter.
   En changer remet l'index à zéro et exige une ré-ingestion complète : jamais
   sur une box qui a déjà des documents sans l'avoir décidé.
 - **Un texte par requête d'embedding** (drift de batch documenté : cosine 0.756
-  en lot de 8 sur ce stack). Le shim embedder accepte les listes mais le
-  client d'ingestion (`rag_sync.py`) envoie un document à la fois.
+  en lot de 8 sur ce stack). Le shim embedder accepte les listes : ne pas
+  lui envoyer de lot.
 - **LightRAG épinglé** (`lightrag-hku[api]==1.4.16`). Monter de version = test
   de non-régression sur un corpus jetable, puis épinglage explicite.
 - **Jamais de redémarrage LightRAG pendant une extraction** (`pipeline_status
@@ -146,14 +146,16 @@ matériel tout le calcul lourd (embeddings + extraction) passe par OpenRouter.
 
 ## Alimenter la mémoire
 
-Le vault (clone de l'outillage shared-memory, rempli par les hooks Coeos
-Memory côté machine de l'utilisateur) est ingéré par `scripts/rag_sync.py`
-de ce dépôt — un document nouveau ou modifié, jamais deux fois.
+La box écrit seule dans son vault ; personne n'y écrit à la main.
 
-```bash
-MEMORY_LIGHTRAG_URL=http://localhost:8767 python3 scripts/rag_sync.py sync
-MEMORY_LIGHTRAG_URL=http://localhost:8767 python3 scripts/rag_sync.py status
-```
+- **Documents** : la page de la box, l'outil `memory_ingest` de Claude et le
+  bouton du navigateur les déposent ; la passerelle les convertit en note dans
+  `sources/` et les envoie à LightRAG.
+- **Journal** : les sessions Claude Code (hooks installés depuis
+  `/install/claude-code`) et l'outil `memory_capture` écrivent dans `daily/`.
+- **Wiki** : compilé chaque nuit du journal, dans `knowledge/`.
+- **Mémoire existante** : `scripts/import-memory.sh <dossier>` reprend un
+  `daily/` et un `knowledge/` déjà écrits, sans rien remplacer ni recompiler.
 
 ## Vault et Obsidian
 
