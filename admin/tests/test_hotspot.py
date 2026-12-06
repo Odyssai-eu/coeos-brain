@@ -107,6 +107,8 @@ class FakeNmcli:
             return code, "", self.erreurs.get(cle, "")
         if cle == "dev show":
             return 0, self.dev_show, ""
+        if cle == "con modify" and "connection.interface-name" in args:
+            self.interface = valeur(args, "connection.interface-name")
         return 0, "", ""
 
 
@@ -386,6 +388,55 @@ class TickTests(unittest.TestCase):
         resultats += ticks(counts, fake, 2)          # hors reseau x2 : pas encore assez
         self.assertEqual(resultats, [None] * 5)
         self.assertEqual([c for c in fake.calls if c[:2] == ("con", "up")], [])
+
+
+class CleRemplaceeTests(unittest.TestCase):
+    """La cle wifi USB a ete changee : son nom, qui porte son adresse, a change."""
+
+    NOUVELLE = "wlx8c882b00022b"
+
+    def sortie(self, reseau):
+        return sortie(reseau, False).replace(HOTSPOT, self.NOUVELLE)
+
+    def modifs(self, fake):
+        return [c for c in fake.calls if c[:2] == ("con", "modify")]
+
+    def test_rebind_garde_la_carte_encore_branchee(self):
+        fake = FakeNmcli()
+        devs = [dev(MAISON), dev(HOTSPOT)]
+        self.assertEqual(hotspot.rebind(HOTSPOT, devs, run=fake), HOTSPOT)
+        self.assertEqual(fake.calls, [])
+
+    def test_tick_passe_le_profil_sur_la_nouvelle_cle(self):
+        fake = FakeNmcli(dev_show=self.sortie(True), interface=HOTSPOT)
+        counts = {"online": 0, "offline": 0}
+        with self.assertLogs("admin.hotspot", "WARNING"):
+            self.assertEqual(ticks(counts, fake, 3), [None] * 3)
+        self.assertEqual(self.modifs(fake), [
+            ("con", "modify", CON, "connection.interface-name", self.NOUVELLE)])
+
+    def test_tick_hors_reseau_allume_sur_la_nouvelle_cle(self):
+        fake = FakeNmcli(dev_show=self.sortie(False), interface=HOTSPOT)
+        counts = {"online": 0, "offline": 0}
+        with self.assertLogs("admin.hotspot", "WARNING"):
+            self.assertEqual(ticks(counts, fake, 3), [None, None, "up"])
+        self.assertEqual(fake.interface, self.NOUVELLE)
+        self.assertEqual(len(self.modifs(fake)), 1)
+
+    def test_tick_cle_debranchee_ne_prend_pas_la_carte_de_la_maison(self):
+        seule = "\n\n".join(b for b in sortie(False, False).split("\n\n")
+                            if HOTSPOT not in b)
+        fake = FakeNmcli(dev_show=seule, interface=HOTSPOT)
+        with self.assertRaises(hotspot.HotspotError) as cm:
+            hotspot.tick({"online": 0, "offline": 0}, run=fake)
+        self.assertIn("deux cartes wifi", str(cm.exception))
+        self.assertEqual(self.modifs(fake), [])
+        self.assertEqual(fake.interface, HOTSPOT)
+
+    def test_rebind_echec_nmcli_leve_hotspot_error(self):
+        fake = FakeNmcli(codes={"con modify": 1}, erreurs={"con modify": "Error: refus"})
+        with self.assertRaises(hotspot.HotspotError):
+            hotspot.rebind(HOTSPOT, [dev(MAISON), dev(self.NOUVELLE)], run=fake)
 
 
 class WatchTests(unittest.TestCase):

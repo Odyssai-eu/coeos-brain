@@ -122,6 +122,23 @@ def pick_interface(devs: list[dict]) -> str:
     return choisie["device"]
 
 
+def rebind(iface: str, devs: list[dict], run: Run = run_nmcli) -> str:
+    """Carte du profil, encore branchee ou remplacee.
+
+    Le nom d'une cle wifi USB porte son adresse materielle : une cle remplacee
+    change de nom, et le profil reste lie a une carte qui n'existe plus. Il passe
+    alors sur la carte que pick_interface choisit ; le mot de passe ne bouge pas.
+    """
+    if any(d["device"] == iface for d in devs):
+        return iface
+    nouvelle = pick_interface(devs)
+    code, _, err = run("con", "modify", CON, "connection.interface-name", nouvelle)
+    if code != 0:
+        raise _echec(err)
+    log.warning("hotspot : carte %s absente, profil passé sur %s", iface or "(aucune)", nouvelle)
+    return nouvelle
+
+
 def client_interface(devs: list[dict], hotspot_if: str | None) -> str | None:
     """Carte wifi du wifi de la maison : jamais celle du hotspot, de preference connectee."""
     autres = [d for d in devs if d["type"] == "wifi" and d["device"] != hotspot_if]
@@ -214,8 +231,8 @@ def tick(counts: dict, run: Run = run_nmcli) -> str | None:
         counts["online"] = 0
         counts["offline"] = 0
         return None
-    iface = prof["interface"]
     devs = devices(run)
+    iface = rebind(prof["interface"], devs, run)
     on = online(devs, iface)
     act = active(devs, iface)
     if on:
