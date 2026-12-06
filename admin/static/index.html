@@ -67,7 +67,8 @@ h1 { font-size:17px; font-weight:650; letter-spacing:-.01em; margin:0; white-spa
 .tab .dot { width:7px; height:7px; border-radius:50%; background:var(--ko); }
 
 .panel { display:grid; gap:14px; animation:rise .3s var(--ease) both; }
-@keyframes rise { from { opacity:0; transform:translateY(8px); } to { opacity:1; transform:none; } }
+/* Glissement seul, sans fondu : une animation ralentie ou suspendue ne laisse rien d'invisible. */
+@keyframes rise { from { transform:translateY(6px); } to { transform:none; } }
 .plate { background:var(--plate); border:1px solid var(--line); border-radius:14px;
          box-shadow:var(--shadow); padding:16px; min-width:0; }
 .plate > h2, .ph h2 { font-size:13px; font-weight:600; color:var(--dim); margin:0 0 12px; }

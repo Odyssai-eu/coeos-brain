@@ -250,7 +250,8 @@ span.ttl { font-weight:550; }
 #reader-body { flex:1 1 auto; min-height:0; overflow-y:auto; padding:14px 18px 28px; }
 .racts { display:flex; gap:8px; align-items:center; flex-wrap:wrap; padding:12px 18px 0; flex:none; }
 #reader-edit { display:block; min-height:50vh; font-family:var(--mono); font-size:13.5px; line-height:1.55; }
-@keyframes rise { from { opacity:0; transform:translateY(10px); } to { opacity:1; transform:none; } }
+/* Glissement seul, sans fondu : une animation ralentie ou suspendue ne laisse rien d'invisible. */
+@keyframes rise { from { transform:translateY(8px); } to { transform:none; } }
 .md { font-size:16px; line-height:1.65; overflow-wrap:anywhere; max-width:70ch; }
 .md p, .md ul, .md ol, .md blockquote, .md pre { margin:0 0 14px; }
 .md ul, .md ol { padding-left:22px; }
@@ -267,10 +268,6 @@ span.ttl { font-weight:550; }
 .md pre { background:var(--window); border:1px solid var(--line); border-radius:10px; padding:12px 14px; }
 .md pre code { background:none; border:none; padding:0; }
 
-/* ---- Entrée de la page : chaque plaque arrive à son tour ---- */
-.rise { animation:rise .45s var(--ease) both; }
-.rise.d1 { animation-delay:.05s; }
-.rise.d2 { animation-delay:.1s; }
 
 @media (max-width:620px) {
   .page { padding-top:8px; }
@@ -309,7 +306,7 @@ span.ttl { font-weight:550; }
 
 <main class="layout">
   <aside class="deck" aria-label="La box">
-    <section class="plate rise" id="state-panel" aria-labelledby="state-title">
+    <section class="plate" id="state-panel" aria-labelledby="state-title">
       <div class="window">
         <div class="state" role="status" aria-live="polite">
           <span id="lamp" class="lamp" aria-hidden="true"></span>
@@ -326,7 +323,7 @@ span.ttl { font-weight:550; }
       </div>
     </section>
 
-    <section class="plate rise d1" id="add-panel" aria-labelledby="h-depot">
+    <section class="plate" id="add-panel" aria-labelledby="h-depot">
       <h2 id="h-depot">Ajouter à la mémoire</h2>
       <div class="keys" role="group" aria-label="Ajouter">
         <button type="button" class="key" id="k-file">
@@ -371,7 +368,7 @@ span.ttl { font-weight:550; }
       <p class="foot"><button type="button" class="btn ghost small" id="clear" hidden>Effacer la liste</button></p>
     </section>
 
-    <section class="plate rise d2" id="read-panel" aria-labelledby="h-lire">
+    <section class="plate" id="read-panel" aria-labelledby="h-lire">
       <h2 id="h-lire">Consulter</h2>
       <nav class="keys wide" aria-label="Consulter">
         <a id="wiki" class="key" href="#note=knowledge%2Findex.md">
@@ -387,7 +384,7 @@ span.ttl { font-weight:550; }
     </section>
   </aside>
 
-  <section class="plate rise" id="search-panel" aria-labelledby="h-search">
+  <section class="plate" id="search-panel" aria-labelledby="h-search">
     <h2 id="h-search">Chercher dans la mémoire</h2>
     <div class="searchbar">
       <div class="box">
@@ -402,7 +399,7 @@ span.ttl { font-weight:550; }
     <p class="foot"><button type="button" class="btn ghost small" id="searchclear" hidden>Effacer la recherche</button></p>
   </section>
 
-  <section class="plate rise d1" id="docs-panel" aria-labelledby="h-docs">
+  <section class="plate" id="docs-panel" aria-labelledby="h-docs">
     <div class="ph">
       <h2 id="h-docs">Documents</h2>
       <div class="filters" id="filters" role="group" aria-label="Filtrer les documents"></div>
@@ -1377,11 +1374,17 @@ function showNote(data) {
   S.noteEdit0 = '';
   el.readerTitle.textContent = data.title || data.path || '';
   el.readerMeta.replaceChildren(...noteMeta(data, parts.front));
-  el.readerBody.replaceChildren(renderMarkdown(S.note.body));
+  el.readerBody.replaceChildren(renderMarkdown(bodyWithoutTitle(S.note.body, data.title)));
   readerMsg(data.truncated ? 'Note très longue : seul le début est affiché. La lire en entier dans Obsidian.' : '', 'msg dim');
   el.readerBody.scrollTop = 0;
   el.reader.scrollTop = 0;
   renderActs();
+}
+
+// Le titre est déjà en tête du lecteur : un premier titre identique dans le texte n'est pas répété.
+function bodyWithoutTitle(body, title) {
+  const m = /^#\s+(.+)\r?\n/.exec(body);
+  return m && title && m[1].trim() === String(title).trim() ? body.slice(m[0].length) : body;
 }
 
 // ---- Modifier ou retirer une fiche (knowledge/concepts/) ----
@@ -1476,7 +1479,7 @@ function cancelEdit() {
   if (!note || S.noteBusy) return;
   S.noteMode = 'read';
   S.noteEdit0 = '';
-  el.readerBody.replaceChildren(renderMarkdown(note.body));
+  el.readerBody.replaceChildren(renderMarkdown(bodyWithoutTitle(note.body, note.data.title)));
   readerMsg('', 'dim');
   renderActs();
   focusAct('modifier');
