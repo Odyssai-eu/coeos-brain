@@ -5,7 +5,8 @@ La page n'ajoute aucune route de donnees : elle lit l'index et les fiches par
 servie sans jeton (page statique, sans secret), comme la page de la memoire.
 
 Un seul reglage, par box : WIKI_THEME dans le .env (par defaut « box », le look
-de la box ; « tetraox », celui du site de Thierry). Il est relu a chaque page.
+de la box ; « tetraox », celui du site de Thierry ; « coeos », celui de coeos.io).
+Il est relu a chaque page.
 """
 from __future__ import annotations
 
@@ -21,7 +22,7 @@ from fastapi.responses import FileResponse, JSONResponse, Response
 STATIC = Path(__file__).resolve().parent / "static"
 PAGE = STATIC / "wiki.html"
 ASSETS = STATIC / "wiki"
-THEMES = ("box", "tetraox")
+THEMES = ("box", "tetraox", "coeos")
 # Seuls ces fichiers sortent du dossier des polices et du logo.
 ASSET_TYPES = {
     "bebas-neue-400.woff2": "font/woff2",
@@ -29,6 +30,10 @@ ASSET_TYPES = {
     "georama-600.woff2": "font/woff2",
     "georama-700.woff2": "font/woff2",
     "tetraox-logo.png": "image/png",
+    "fraunces.woff2": "font/woff2",
+    "fraunces-italic.woff2": "font/woff2",
+    "dm-sans.woff2": "font/woff2",
+    "jetbrains-mono.woff2": "font/woff2",
 }
 
 log = logging.getLogger("gateway.wikisite")

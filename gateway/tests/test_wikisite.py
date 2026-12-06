@@ -37,6 +37,10 @@ class ThemeTests(unittest.TestCase):
         with mock.patch.object(config, "get", lambda k, d="": " Tetraox " if k == "WIKI_THEME" else d):
             self.assertEqual(wikisite.theme(), "tetraox")
 
+    def test_theme_coeos(self):
+        with mock.patch.object(config, "get", lambda k, d="": "coeos" if k == "WIKI_THEME" else d):
+            self.assertEqual(wikisite.theme(), "coeos")
+
     def test_theme_inconnu_revient_a_la_box(self):
         with mock.patch.object(config, "get", lambda k, d="": "<script>" if k == "WIKI_THEME" else d):
             self.assertEqual(wikisite.theme(), "box")

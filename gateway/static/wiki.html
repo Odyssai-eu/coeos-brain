@@ -6,9 +6,10 @@
 <meta name="color-scheme" content="light dark">
 <title>Wiki</title>
 <style nonce="__NONCE__">
-/* Deux thèmes, un seul réglage par box (WIKI_THEME) :
+/* Trois thèmes, un seul réglage par box (WIKI_THEME) :
    box     : la façade de la box, ambre, clair ou sombre selon l'appareil ;
-   tetraox : le site de Thierry, gris bleuté et marine, Bebas Neue et Georama, clair.
+   tetraox : le site de Thierry, gris bleuté et marine, Bebas Neue et Georama, clair ;
+   coeos   : le site coeos.io, papier et marine, Fraunces, DM Sans et JetBrains Mono, clair.
    Rayons : cartes --r-card, champs --r-ctl, boutons --r-btn. */
 @font-face { font-family:"Bebas Neue"; font-weight:400; font-display:swap;
              src:url("/wiki/assets/bebas-neue-400.woff2") format("woff2"); }
@@ -18,6 +19,14 @@
              src:url("/wiki/assets/georama-600.woff2") format("woff2"); }
 @font-face { font-family:"Georama"; font-weight:700; font-display:swap;
              src:url("/wiki/assets/georama-700.woff2") format("woff2"); }
+@font-face { font-family:"Fraunces"; font-style:normal; font-weight:300 400; font-display:swap;
+             src:url("/wiki/assets/fraunces.woff2") format("woff2"); }
+@font-face { font-family:"Fraunces"; font-style:italic; font-weight:300; font-display:swap;
+             src:url("/wiki/assets/fraunces-italic.woff2") format("woff2"); }
+@font-face { font-family:"DM Sans"; font-weight:400 500; font-display:swap;
+             src:url("/wiki/assets/dm-sans.woff2") format("woff2"); }
+@font-face { font-family:"JetBrains Mono"; font-weight:500; font-display:swap;
+             src:url("/wiki/assets/jetbrains-mono.woff2") format("woff2"); }
 
 :root {
   color-scheme: light dark;
@@ -53,6 +62,20 @@ html[data-theme="tetraox"] {
   --r-card:8px; --r-ctl:8px; --r-btn:9999px;
   --shadow:0 1px 2px rgba(26,32,44,.04), 0 12px 30px -20px rgba(36,43,88,.28);
   --scrim:rgba(26,32,44,.35); --bar:rgba(255,255,255,.92);
+}
+/* Thème CoeOS : la charte de coeos.io, papier, encre et marine ; un accent par surface,
+   sea sur le papier, cyan sur la marine. Toujours en clair comme le site. */
+html[data-theme="coeos"] {
+  color-scheme: light;
+  --bg:#f2eee6; --surface:#f2eee6; --sunk:#ebe5da; --line:#d5cfc3; --line-2:#c2bbad;
+  --txt:#101112; --head:#101112; --dim:#4d4a44; --faint:#777269;
+  --accent:#174c56; --accent-txt:#174c56; --on-accent:#f2eee6; --accent-soft:rgba(23,76,86,.1);
+  --navy:#020e3c; --cyan:#54c3e9; --paper-soft:#e7dfd2;
+  --font-body:"DM Sans",var(--sans); --font-display:"Fraunces",Georgia,serif;
+  --display-weight:300; --display-scale:1.3; --display-track:-.012em;
+  --mono:"JetBrains Mono",ui-monospace,"SF Mono",Menlo,monospace;
+  --r-card:4px; --r-ctl:4px; --r-btn:9999px;
+  --shadow:none; --scrim:rgba(2,14,60,.45); --bar:rgba(242,238,230,.86);
 }
 
 * { box-sizing:border-box; }
@@ -288,6 +311,106 @@ html[data-theme="tetraox"] .md { font-size:17px; }
   html[data-theme="tetraox"] .brand .word { display:inline; font-size:21px; }
   .brand .logo { height:22px; }
 }
+
+/* ---- Thème CoeOS : composants ---- */
+html[data-theme="coeos"] ::selection { background:rgba(84,195,233,.35); }
+html[data-theme="coeos"] :focus-visible { outline-color:var(--cyan); outline-offset:3px; }
+html[data-theme="coeos"] .eyebrow,
+html[data-theme="coeos"] .side h3, html[data-theme="coeos"] .aside h2, html[data-theme="coeos"] .crumbs,
+html[data-theme="coeos"] .meta, html[data-theme="coeos"] .card .when, html[data-theme="coeos"] .hit .k,
+html[data-theme="coeos"] .stat span, html[data-theme="coeos"] .btn, html[data-theme="coeos"] .side-title b {
+  font-family:var(--mono); font-weight:500; text-transform:uppercase; }
+html[data-theme="coeos"] .eyebrow { display:inline-flex; align-items:center; gap:14px; justify-self:start;
+  font-size:11px; letter-spacing:.22em; color:var(--faint); margin-bottom:6px; }
+html[data-theme="coeos"] .eyebrow::before { content:""; width:24px; height:1px; background:currentColor; opacity:.6; }
+html[data-theme="coeos"] .bar-in { min-height:68px; }
+html[data-theme="coeos"] .brand { align-items:baseline; gap:0; }
+html[data-theme="coeos"] .brand .word { font-family:var(--font-display); font-weight:400; font-size:22px;
+  letter-spacing:-.01em; color:var(--head); }
+html[data-theme="coeos"] .brand .tld { font:500 12px var(--mono); letter-spacing:.06em; color:var(--faint); margin-left:6px; }
+html[data-theme="coeos"] .search input { background:var(--sunk); border-color:transparent; }
+html[data-theme="coeos"] .search input:focus { background:#f7f4ee; border-color:var(--accent); box-shadow:none; }
+html[data-theme="coeos"] .search kbd, html[data-theme="coeos"] .side-title .count { font-family:var(--mono); }
+html[data-theme="coeos"] .suggest { background:#f7f4ee; border-color:var(--line); box-shadow:0 18px 40px -24px rgba(2,14,60,.35); }
+html[data-theme="coeos"] .suggest .t { font-weight:500; }
+html[data-theme="coeos"] .btn { font-size:11.5px; letter-spacing:.14em; border-color:rgba(16,17,18,.2); }
+html[data-theme="coeos"] .btn:hover { border-color:var(--head); }
+html[data-theme="coeos"] .side { background:transparent; border-width:0 1px 0 0; border-radius:0; }
+html[data-theme="coeos"] .side-head { border-bottom-color:var(--line); padding-left:0; }
+html[data-theme="coeos"] .side-title b { font-size:11px; letter-spacing:.18em; color:var(--faint); }
+html[data-theme="coeos"] #filter { background:var(--sunk); border-color:transparent; }
+html[data-theme="coeos"] #filter:focus { border-color:var(--accent); }
+html[data-theme="coeos"] .side nav { padding-left:0; }
+html[data-theme="coeos"] .side h3 { font-size:10.5px; letter-spacing:.2em; margin:18px 10px 6px; }
+html[data-theme="coeos"] .side a[aria-current="page"] { font-weight:500; }
+
+/* Accueil : la bande marine de coeos.io, titre Fraunces fin et italique cyan. */
+html[data-theme="coeos"] .hero { background:var(--navy); border:0; color:#f2eee6; padding:56px 52px 48px; gap:14px; }
+html[data-theme="coeos"] .hero .eyebrow { color:rgba(242,238,230,.72); }
+html[data-theme="coeos"] .hero h1 { color:#f2eee6; font-size:clamp(42px, 6vw, 76px); line-height:1.04; letter-spacing:-.015em; }
+html[data-theme="coeos"] .hero h1 em { font-style:italic; color:var(--cyan); }
+html[data-theme="coeos"] .hero p { color:rgba(242,238,230,.78); font-size:18px; }
+html[data-theme="coeos"] .stats { gap:0; margin-top:26px; max-width:720px; border-top:1px solid rgba(242,238,230,.14); }
+html[data-theme="coeos"] .stat { background:none; border-radius:0; padding:16px 20px 0 0; }
+html[data-theme="coeos"] .stat + .stat { padding-left:20px; border-left:1px solid rgba(242,238,230,.14); }
+html[data-theme="coeos"] .stat b { font:300 34px/1.1 var(--font-display); color:#f2eee6; white-space:nowrap; }
+html[data-theme="coeos"] .stat span { font-size:10.5px; letter-spacing:.16em; color:rgba(242,238,230,.62); }
+html[data-theme="coeos"] .section { margin-top:56px; }
+html[data-theme="coeos"] .section > h2 { margin-bottom:20px; }
+html[data-theme="coeos"] .cards { gap:0; border-top:1px solid var(--line); grid-template-columns:repeat(auto-fill, minmax(280px, 1fr)); }
+html[data-theme="coeos"] .card { border:0; border-bottom:1px solid var(--line); border-radius:0; padding:20px 22px 22px 0; gap:8px; }
+html[data-theme="coeos"] .card:hover { transform:none; box-shadow:none; }
+html[data-theme="coeos"] .card:hover .t { color:var(--accent); }
+html[data-theme="coeos"] .card .when { font-size:10.5px; letter-spacing:.16em; }
+html[data-theme="coeos"] .card .t { font:400 21px/1.2 var(--font-display); letter-spacing:-.01em; transition:color .15s var(--ease); }
+html[data-theme="coeos"] .letters a { font:500 12px var(--mono); background:transparent; border-color:var(--line); }
+html[data-theme="coeos"] .letters a:hover { background:var(--paper-soft); color:var(--accent); border-color:var(--paper-soft); }
+html[data-theme="coeos"] .az-group h3 { font-style:italic; color:var(--accent); }
+
+/* Une page : le texte posé sur le papier, sans cadre, comme une page de coeos.io. */
+html[data-theme="coeos"] .article { background:none; border:0; padding:6px 0 0; }
+html[data-theme="coeos"] .crumbs { font-size:11px; letter-spacing:.18em; margin-bottom:18px; }
+html[data-theme="coeos"] .article > h1 { line-height:1.06; letter-spacing:-.015em; margin-bottom:18px; }
+html[data-theme="coeos"] .meta { font-size:10.5px; letter-spacing:.16em; color:var(--faint); }
+html[data-theme="coeos"] .meta a { color:var(--accent); }
+html[data-theme="coeos"] .tag, html[data-theme="coeos"] .md code {
+  font:500 12px var(--mono); letter-spacing:.04em; text-transform:none; background:var(--paper-soft);
+  color:var(--accent); border:0; border-radius:4px; padding:2px 8px; }
+html[data-theme="coeos"] .tag:hover { background:var(--accent); color:var(--on-accent); }
+html[data-theme="coeos"] .lead { font:italic 300 23px/1.4 var(--font-display); color:var(--accent); }
+html[data-theme="coeos"] .md h2 { margin-top:44px; }
+html[data-theme="coeos"] .md h3 { font-style:italic; }
+html[data-theme="coeos"] .md strong { font-weight:500; }
+html[data-theme="coeos"] .md blockquote { background:var(--paper-soft); border-left-color:var(--accent); }
+html[data-theme="coeos"] .md pre { background:var(--paper-soft); border:0; }
+html[data-theme="coeos"] .md pre code { padding:0; background:none; color:var(--txt); }
+html[data-theme="coeos"] .md a.wl { font-weight:500; border-bottom-color:rgba(23,76,86,.35); }
+html[data-theme="coeos"] .md thead th { font:500 11px var(--mono); letter-spacing:.14em; text-transform:uppercase; background:var(--paper-soft); }
+html[data-theme="coeos"] .aside h2 { font-size:10.5px; letter-spacing:.2em; }
+html[data-theme="coeos"] .aside ul { border-left-color:var(--line); }
+html[data-theme="coeos"] .pager a { background:transparent; border-color:var(--line); }
+html[data-theme="coeos"] .pager a span { font:500 10.5px var(--mono); letter-spacing:.16em; text-transform:uppercase; }
+html[data-theme="coeos"] .hit { background:transparent; border-width:0 0 1px; border-radius:0; padding:16px 0; }
+html[data-theme="coeos"] .hit:hover .t { color:var(--accent); }
+html[data-theme="coeos"] .hit .k { font-size:10.5px; letter-spacing:.16em; }
+html[data-theme="coeos"] .hit .t { font:400 20px/1.25 var(--font-display); }
+html[data-theme="coeos"] .results h2 { margin-top:30px; }
+html[data-theme="coeos"] .state { background:transparent; }
+html[data-theme="coeos"] .skel { background:var(--paper-soft); }
+@media (max-width:900px) {
+  html[data-theme="coeos"] .side { background:var(--bg); border-width:0 1px 0 0; padding-left:14px; }
+}
+@media (max-width:640px) {
+  html[data-theme="coeos"] .hero { padding:34px 22px 30px; }
+  html[data-theme="coeos"] .hero p { font-size:16.5px; }
+  html[data-theme="coeos"] .stat { padding-right:10px; }
+  html[data-theme="coeos"] .stat + .stat { padding-left:12px; }
+  html[data-theme="coeos"] .stat b { font-size:22px; white-space:normal; }
+  html[data-theme="coeos"] .stat span { font-size:9.5px; letter-spacing:.1em; }
+  html[data-theme="coeos"] .brand .word { display:inline; font-size:20px; }
+  html[data-theme="coeos"] .article { padding:0; }
+  html[data-theme="coeos"] .card { padding-right:0; }
+}
 @media (prefers-reduced-motion: reduce) {
   * { transition:none !important; animation:none !important; }
 }
@@ -336,7 +459,7 @@ html[data-theme="tetraox"] .md { font-size:17px; }
 (function () {
 'use strict';
 const $ = (s) => document.querySelector(s);
-const THEME = document.documentElement.dataset.theme === 'tetraox' ? 'tetraox' : 'box';
+const THEME = ['tetraox', 'coeos'].includes(document.documentElement.dataset.theme) ? document.documentElement.dataset.theme : 'box';
 const INDEX = 'knowledge/index.md';
 const RECENT = 6;
 // Intertitres des fiches, écrits par la box en anglais : dits en français à l'écran.
@@ -516,8 +639,9 @@ function showHome() {
   const since = new Date(Date.now() - 30 * 86400000).toISOString().slice(0, 10);
   const lately = S.pages.filter((p) => p.updated && p.updated >= since).length;
   const hero = h('section', {class: 'hero'},
-    h('span', {class: 'eyebrow', text: '// Base de connaissances'}),
-    h('h1', {class: 'display', text: THEME === 'tetraox' ? 'Le wiki' : 'Le wiki de la mémoire'}),
+    eyebrow('Base de connaissances', 1),
+    THEME === 'coeos' ? h('h1', {class: 'display'}, 'Le wiki ', h('em', {text: 'de la mémoire.'}))
+      : h('h1', {class: 'display', text: THEME === 'tetraox' ? 'Le wiki' : 'Le wiki de la mémoire'}),
     h('p', {text: S.pages.length
       ? 'Une page par sujet, écrite par la box à partir du journal et complétée chaque nuit.'
       : 'Le wiki est encore vide : la box l’écrit à partir du journal, une fois la journée finie.'}),
@@ -527,7 +651,7 @@ function showHome() {
       h('div', {class: 'stat'}, h('b', {text: last ? frDate(last.updated) : '?'}), h('span', {text: 'dernière mise à jour'}))) : null);
   if (!S.pages.length) { show([hero]); return; }
   const cards = h('section', {class: 'section'},
-    h('span', {class: 'eyebrow', text: '// Récent'}),
+    eyebrow('Récent', 2),
     h('h2', {class: 'display', text: 'Mises à jour récentes'}),
     h('div', {class: 'cards'}, recent(RECENT).map((p) => h('a', {class: 'card', href: pageHref(p.path)},
       h('span', {class: 'when', text: 'Mis à jour le ' + frDate(p.updated, true)}),
@@ -536,6 +660,7 @@ function showHome() {
   const groups = new Map();
   for (const p of S.pages) { const L = letterOf(p); if (!groups.has(L)) groups.set(L, []); groups.get(L).push(p); }
   const az = h('section', {class: 'section'},
+    THEME === 'coeos' ? eyebrow('Index', 3) : null,
     h('h2', {class: 'display', text: 'Toutes les pages'}),
     h('nav', {class: 'letters', 'aria-label': 'Lettres'}, Array.from(groups.keys()).map((L) =>
       h('a', {href: '#az-' + L, text: L, on: {click: (e) => { e.preventDefault(); const t = document.getElementById('az-' + L); if (t) t.scrollIntoView({behavior: 'smooth'}); }}}))),
@@ -543,6 +668,10 @@ function showHome() {
       h('h3', {class: 'display', text: L}),
       h('ul', {}, ps.map((p) => h('li', {}, h('a', {href: pageHref(p.path), title: p.summary || null, text: p.title}))))))));
   show([hero, cards, az]);
+}
+// Étiquette de rubrique : « // Récent » chez Tetraox, « /02 · Récent » chez CoeOS.
+function eyebrow(label, n) {
+  return h('span', {class: 'eyebrow', text: THEME === 'coeos' ? (n ? '/0' + n + ' · ' : '') + label : '// ' + label});
 }
 function state(title, text) { return h('div', {class: 'state'}, h('b', {text: title}), text); }
 
@@ -631,7 +760,7 @@ async function showSearch(q, seq) {
   if (!S.loaded) await indexReady;
   if (seq !== S.seq) return;
   const titles = titleMatches(q, 50);
-  const head = h('div', {class: 'results-head'}, h('span', {class: 'eyebrow', text: '// Recherche'}),
+  const head = h('div', {class: 'results-head'}, eyebrow('Recherche'),
     h('h1', {class: 'display', text: '« ' + q + ' »'}), h('p', {id: 'rmsg', text: 'Recherche dans toute la mémoire…'}));
   const wikiBox = h('div', {class: 'results'});
   if (titles.length) wikiBox.append(h('h2', {class: 'display', text: 'Pages du wiki'}), ...titles.map((p) => hitLink(pageHref(p.path), 'Page du wiki' + (p.updated ? ' · mise à jour le ' + frDate(p.updated) : ''), p.title, p.summary)));
@@ -821,6 +950,12 @@ function init() {
   try { S.token = localStorage.getItem('brain-token') || ''; } catch (e) { S.token = ''; }
   if (THEME === 'tetraox') {
     el.mark.replaceWith(h('img', {class: 'logo', src: '/wiki/assets/tetraox-logo.png', alt: 'Tetraox', width: '591', height: '107'}));
+  } else if (THEME === 'coeos') {
+    // Le mot-symbole de coeos.io : « coeos » en Fraunces, suivi de « .wiki » en mono.
+    el.mark.remove();
+    const word = el.brand.querySelector('.word');
+    word.textContent = 'coeos';
+    word.after(h('span', {class: 'tld', text: '.wiki'}));
   }
   el.filter.addEventListener('input', renderNav);
   el.menu.addEventListener('click', openSide);
