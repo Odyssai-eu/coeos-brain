@@ -20,8 +20,12 @@ from starlette.concurrency import run_in_threadpool
 VERSION = "1.0.0"
 PROTOCOLS = ("2025-06-18", "2025-03-26", "2024-11-05")
 SERVER_NAME = "coeos-memory"
+# Le second temps compte autant que le premier : Claude Desktop et Cowork n ont
+# pas de hooks, une conversation n entre dans la memoire que par memory_capture.
 INSTRUCTIONS = ("Mémoire et documents de l'utilisateur : chercher avec memory_search "
-                "avant de répondre sur ses projets ou ses documents.")
+                "avant de répondre sur ses projets ou ses documents. Enregistrer avec "
+                "memory_capture, sans attendre qu'on le demande, ce que la conversation "
+                "a produit de durable : une décision et sa raison, une leçon, un fait.")
 SUBJECTS_INTRO = " Le wiki tient déjà une fiche sur ces sujets : "
 SUBJECTS_OUTRO = ". Chercher dès que la conversation touche l'un d'eux."
 MAX_LIMIT = 10

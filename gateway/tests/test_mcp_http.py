@@ -422,6 +422,9 @@ class ToolsWithTests(unittest.TestCase):
 class InstructionsWithTests(unittest.TestCase):
     def test_sans_sujet(self):
         self.assertEqual(mcp_http.instructions_with(""), mcp_http.INSTRUCTIONS)
+        # Sans hooks (Claude Desktop, Cowork), seule la consigne fait enregistrer.
+        self.assertIn("memory_search", mcp_http.INSTRUCTIONS)
+        self.assertIn("memory_capture", mcp_http.INSTRUCTIONS)
 
     def test_avec_sujets(self):
         self.assertEqual(mcp_http.instructions_with("A ; B"),
