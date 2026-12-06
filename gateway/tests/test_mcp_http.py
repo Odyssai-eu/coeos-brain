@@ -83,6 +83,18 @@ class HostRefusalTests(unittest.TestCase):
     def test_ipv6_entre_crochets_avec_port_acceptee(self):
         self.assertIsNone(mcp_http.host_refusal("[::1]:8000", None))
 
+    def test_noms_du_reseau_local_acceptes(self):
+        # Le DNS d'un routeur donne souvent nautilus.lan : meme box, autre nom.
+        for nom in ("nautilus.lan", "box.home", "box.internal", "box.home.arpa",
+                    "box.localdomain", "NAUTILUS.LAN:80"):
+            self.assertIsNone(mcp_http.host_refusal(nom, None), nom)
+        self.assertIsNone(mcp_http.host_refusal("nautilus.lan", "http://nautilus.lan"))
+
+    def test_suffixe_local_seulement_en_fin_de_nom(self):
+        self.assertEqual(mcp_http.host_refusal("lan.example.com", None),
+                         "hote refuse : lan.example.com")
+        self.assertEqual(mcp_http.host_refusal("evil.lanx", None), "hote refuse : evil.lanx")
+
     def test_localhost_accepte(self):
         self.assertIsNone(mcp_http.host_refusal("localhost:8000", None))
 

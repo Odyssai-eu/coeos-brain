@@ -9,6 +9,12 @@ from __future__ import annotations
 import ipaddress
 from urllib.parse import urlsplit
 
+# Suffixes qui n'existent pas sur l'internet public : seul le DNS du reseau local
+# (routeur, mDNS) les resout, un site exterieur ne peut pas les faire pointer vers
+# la box. .local (mDNS), .lan et .home (routeurs grand public), .internal (reserve
+# par l'ICANN), .home.arpa (RFC 8375), .localdomain.
+LOCAL_SUFFIXES = (".local", ".lan", ".home", ".internal", ".home.arpa", ".localdomain")
+
 def _host_name(value: str) -> str:
     """Nom d'hote seul, en minuscules, sans port ni point final."""
     text = value.strip()
@@ -28,7 +34,7 @@ def _is_local_name(name: str, allowed: str) -> bool:
         return True
     except ValueError:
         pass
-    if name == "localhost" or "." not in name or name.endswith(".local"):
+    if name == "localhost" or "." not in name or name.endswith(LOCAL_SUFFIXES):
         return True
     return bool(allowed) and name == allowed
 
