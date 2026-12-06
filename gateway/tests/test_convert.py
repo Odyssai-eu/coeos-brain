@@ -310,6 +310,12 @@ class OcrImageTests(unittest.TestCase):
         self.addCleanup(tmp.cleanup)
         self.dir = Path(tmp.name)
 
+    def test_consigne_une_phrase_courte(self):
+        # DeepSeek-OCR rend une reponse vide (donc un document vide, sans
+        # erreur) des que la consigne depasse une phrase courte.
+        self.assertEqual(convert.OCR_PROMPT.count("."), 1)
+        self.assertLessEqual(len(convert.OCR_PROMPT), 40)
+
     def test_requete_format_openai(self):
         path = self.dir / "photo.jpg"
         path.write_bytes(b"\xff\xd8 fake jpeg")

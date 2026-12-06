@@ -30,8 +30,10 @@ OCR_RETRY_STATUS = frozenset({408, 429, 500, 502, 503, 504})
 OCR_DPI = 150
 MIN_TEXT_CHARS_PER_PAGE = 40
 USER_AGENT = "coeos-brain/1.0"
-OCR_PROMPT = ("Extrais le texte visible de cette image. "
-              "Reponds avec le texte, sans ajouter de commentaire.")
+# Une seule phrase courte : les modeles d OCR specialises (DeepSeek-OCR) rendent
+# une reponse vide sur une consigne plus longue ; Gemini transcrit pareil sans
+# commentaire.
+OCR_PROMPT = "Extract the text from this image."
 
 _MIME_BY_SUFFIX = {
     ".png": "image/png",
