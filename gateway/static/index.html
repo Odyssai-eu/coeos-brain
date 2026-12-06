@@ -2,207 +2,428 @@
 <html lang="fr">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="color-scheme" content="light dark">
 <title>Mémoire : documents</title>
 <style nonce="__NONCE__">
-:root { --bg:#0f1216; --card:#171c22; --line:#242c35; --txt:#dde3ea;
-        --dim:#8a94a0; --accent:#4da3ff; --ok:#3fb96f; --ko:#d9534f; }
+/* Façade de la box : la même famille que le lecteur de CD (plaque, fenêtre, touches),
+   un seul accent ambre. Rayons : 14 px les plaques, 10 px touches et champs, pilule les états. */
+:root {
+  color-scheme: light dark;
+  --bg:#0d0e10; --plate:#16181b; --window:#0a0b0d; --key:#202328; --key-down:#181a1e;
+  --line:#2b2f35; --line-2:#3a3f46; --txt:#e8eaed; --dim:#9aa1aa; --faint:#737a83;
+  --accent:#f0a63a; --accent-down:#d9942f; --accent-txt:#f3b55a; --ink:#1c1200;
+  --accent-soft:rgba(240,166,58,.14); --ok:#7bd88f; --ok-soft:rgba(123,216,143,.13);
+  --ko:#ff8571; --ko-soft:rgba(255,133,113,.13); --field:#0f1113;
+  --shadow:0 1px 0 rgba(255,255,255,.035) inset, 0 18px 40px -24px rgba(0,0,0,.7);
+  --scrim:rgba(5,6,8,.72);
+  --sans:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,"Helvetica Neue",sans-serif;
+  --mono:ui-monospace,"SF Mono",Menlo,Consolas,monospace;
+  --ease:cubic-bezier(.16,1,.3,1);
+}
+@media (prefers-color-scheme: light) {
+  :root {
+    --bg:#eceef1; --plate:#ffffff; --window:#f5f6f8; --key:#f3f4f6; --key-down:#e6e8eb;
+    --line:#dcdfe4; --line-2:#c7ccd2; --txt:#15171a; --dim:#535a63; --faint:#6f7780;
+    --accent-txt:#8d5208; --accent-soft:rgba(240,166,58,.2); --ok:#1b7a42;
+    --ok-soft:rgba(27,122,66,.1); --ko:#b3341b; --ko-soft:rgba(179,52,27,.09); --field:#ffffff;
+    --shadow:0 1px 2px rgba(21,23,26,.05), 0 14px 34px -22px rgba(21,23,26,.35);
+    --scrim:rgba(21,23,26,.45);
+  }
+}
 * { box-sizing:border-box; }
 [hidden] { display:none !important; }
-body { margin:0; background:var(--bg); color:var(--txt);
-       font:14px/1.5 -apple-system,"Segoe UI",Roboto,sans-serif; }
-header { padding:14px 20px; border-bottom:1px solid var(--line); display:flex;
-         gap:14px; align-items:center; justify-content:space-between; flex-wrap:wrap; }
-h1 { font-size:16px; margin:0; }
-h2 { font-size:13px; text-transform:uppercase; letter-spacing:.06em; color:var(--dim);
-     margin:0 0 10px; font-weight:600; }
-main { max-width:820px; margin:0 auto; padding:20px; }
-.card { background:var(--card); border:1px solid var(--line); border-radius:8px;
-        padding:14px 16px; margin-bottom:14px; }
-.dim { color:var(--dim); }
-.meta { font-size:12px; color:var(--dim); overflow-wrap:anywhere; }
-.banner { background:rgba(217,83,79,.12); border:1px solid rgba(217,83,79,.4);
-          color:var(--ko); border-radius:6px; padding:8px 12px; margin-bottom:14px; font-size:13px; }
-#tokenbar { display:flex; gap:8px; align-items:center; flex-wrap:wrap; margin-bottom:14px; }
-input[type=password], textarea { background:#0d1117; border:1px solid var(--line); color:var(--txt);
-       border-radius:6px; padding:7px 9px; font:inherit; font-size:13px; }
-#tokeninput { flex:1 1 220px; max-width:360px; }
-textarea { width:100%; resize:vertical; }
-button { font:inherit; font-size:13px; white-space:nowrap; cursor:pointer; border-radius:6px;
-         padding:7px 12px; }
-button.act { background:var(--accent); color:#06121f; border:none; font-weight:600; padding:7px 14px; }
-button.ghost { background:none; color:var(--txt); border:1px solid var(--line); padding:6px 12px; }
-button.danger { color:var(--ko); border-color:var(--ko); }
-button.ghost[aria-pressed="true"] { color:var(--accent); border-color:var(--accent); }
-button:disabled { opacity:.5; cursor:default; }
-button:active:not(:disabled) { transform:translateY(1px); }
+html { -webkit-text-size-adjust:100%; }
+body { margin:0; min-height:100dvh; background:var(--bg); color:var(--txt);
+       font:15px/1.5 var(--sans); -webkit-font-smoothing:antialiased; }
+button, input, textarea { font:inherit; color:inherit; }
+button { cursor:pointer; }
+button:disabled { cursor:default; }
 :focus-visible { outline:2px solid var(--accent); outline-offset:2px; }
-a.ghostlink { color:var(--accent); border:1px solid var(--line); padding:6px 12px;
-              border-radius:6px; text-decoration:none; white-space:nowrap; font-size:13px; }
-.toplinks { display:flex; gap:8px; flex-wrap:wrap; }
-.msg { font-size:12px; }
-.msg.ko { color:var(--ko); }
-.drop { border:1px dashed var(--line); border-radius:8px; padding:26px 16px; text-align:center;
-        margin-bottom:12px; }
-.drop.on { border-color:var(--accent); }
-.drop p { margin:0 0 10px; }
-.drop .hint { font-size:12px; color:var(--dim); margin:10px 0 0; }
-.compose { display:flex; gap:8px; align-items:flex-end; flex-wrap:wrap; }
-.compose textarea { flex:1 1 260px; }
+a { color:var(--accent-txt); }
+svg.i { width:22px; height:22px; fill:none; stroke:currentColor; stroke-width:1.75;
+        stroke-linecap:round; stroke-linejoin:round; flex:none; }
 .sr-only { position:absolute; width:1px; height:1px; overflow:hidden; clip:rect(0 0 0 0);
            white-space:nowrap; margin:-1px; border:0; padding:0; }
-.sends { list-style:none; margin:14px 0 0; padding:0; }
-.foot { text-align:right; margin:8px 0 0; }
-.list { list-style:none; margin:0; padding:0; }
-.row { display:flex; gap:10px; align-items:center; padding:9px 0; border-bottom:1px solid var(--line); }
-.row:last-child { border-bottom:none; }
-.row .grow { flex:1 1 0; min-width:0; }
-.head { display:flex; gap:8px; align-items:center; min-width:0; }
-.ttl { display:block; flex:1 1 auto; min-width:0; overflow:hidden; text-overflow:ellipsis;
-       white-space:nowrap; }
-a.ttl { color:var(--txt); text-decoration:none; }
-a.ttl:hover { color:var(--accent); }
-.err { color:var(--ko); font-size:12px; margin-top:4px; overflow-wrap:anywhere; white-space:pre-wrap; }
-.acts { display:flex; gap:6px; align-items:center; flex-wrap:wrap; justify-content:flex-end; flex:none; }
-.pill { font-size:11px; padding:2px 8px; border-radius:99px; white-space:nowrap; flex:none; }
-.up { background:rgba(63,185,111,.15); color:var(--ok); }
-.down { background:rgba(217,83,79,.15); color:var(--ko); }
-.idle { background:rgba(138,148,160,.15); color:var(--dim); }
-.busy { background:rgba(77,163,255,.15); color:var(--accent); }
-.filters { display:flex; gap:6px; flex-wrap:wrap; margin-bottom:12px; }
-.n { margin-left:4px; color:var(--dim); }
-.n.ko { color:var(--ko); }
-.pager { display:flex; justify-content:space-between; align-items:center; gap:10px;
-         flex-wrap:wrap; margin-top:12px; }
-.skel { display:block; height:12px; border-radius:6px; background:var(--line); width:45%; margin:6px 0; }
-.skel.w2 { width:70%; }
-.sbar { display:flex; gap:8px; align-items:center; min-width:160px; flex:none; }
-progress { flex:1; width:100%; height:6px; -webkit-appearance:none; appearance:none;
-           border:none; border-radius:3px; background:var(--line); overflow:hidden; }
+.dim { color:var(--dim); }
+
+/* ---- Cadre ---- */
+.page { max-width:1180px; margin:0 auto;
+        padding:12px max(14px, env(safe-area-inset-right)) 40px max(14px, env(safe-area-inset-left)); }
+.top { display:flex; align-items:center; gap:12px; padding:6px 2px 14px; }
+.brand { display:flex; align-items:center; gap:10px; min-width:0; }
+.mark { width:30px; height:30px; border-radius:9px; background:var(--accent); color:var(--ink);
+        display:grid; place-items:center; flex:none; }
+.mark svg { width:18px; height:18px; stroke-width:2.2; }
+h1 { font-size:17px; font-weight:650; letter-spacing:-.01em; margin:0; white-space:nowrap; }
+#host { color:var(--faint); font:500 12px/1 var(--mono); overflow:hidden; text-overflow:ellipsis;
+        white-space:nowrap; min-width:0; }
+/* Téléphone : une colonne, l'état puis la recherche puis les touches. Ordinateur : la façade
+   reste à droite, collée en haut, la recherche et la liste à gauche. */
+.layout { display:grid; gap:14px; grid-template-columns:minmax(0,1fr);
+          grid-template-areas:"state" "search" "add" "read" "docs"; }
+.deck { display:contents; }
+#state-panel { grid-area:state; }
+#add-panel { grid-area:add; }
+#read-panel { grid-area:read; }
+#search-panel { grid-area:search; }
+#docs-panel { grid-area:docs; }
+@media (min-width:980px) {
+  .deck { display:grid; grid-area:deck; }
+  #state-panel, #add-panel, #read-panel { grid-area:auto; }
+  .layout { grid-template-columns:minmax(0,1fr) 384px; grid-template-areas:"search deck" "docs deck";
+            align-items:start; }
+  .deck { position:sticky; top:14px; }
+}
+.plate { background:var(--plate); border:1px solid var(--line); border-radius:14px;
+         box-shadow:var(--shadow); padding:16px; min-width:0; }
+.plate > h2, .ph { font-size:13px; font-weight:600; color:var(--dim); margin:0 0 12px; }
+.ph { display:flex; align-items:center; justify-content:space-between; gap:10px; flex-wrap:wrap; }
+.ph h2 { font:inherit; color:inherit; margin:0; }
+.deck { gap:14px; align-content:start; }
+.deck section > h2 { font-size:13px; font-weight:600; color:var(--dim); margin:0 0 10px; }
+
+/* ---- Fenêtre d'état : ce que dirait l'afficheur de l'appareil ---- */
+.window { background:var(--window); border:1px solid var(--line); border-radius:10px; padding:14px; }
+.state { display:flex; gap:12px; align-items:flex-start; }
+.lamp { width:12px; height:12px; border-radius:50%; margin-top:5px; flex:none;
+        background:var(--faint); box-shadow:0 0 0 4px rgba(127,127,127,.12); }
+.lamp.ok { background:var(--ok); box-shadow:0 0 0 4px var(--ok-soft); }
+.lamp.busy { background:var(--accent); box-shadow:0 0 0 4px var(--accent-soft); }
+.lamp.warn, .lamp.ko { background:var(--ko); box-shadow:0 0 0 4px var(--ko-soft); }
+#state-title { font-size:17px; font-weight:650; line-height:1.3; margin:0; }
+#state-sub { color:var(--dim); font-size:13px; margin:2px 0 0; overflow-wrap:anywhere; }
+.counters { display:grid; grid-template-columns:repeat(3, minmax(0,1fr)); gap:6px; margin-top:12px; }
+.counter { background:transparent; border:1px solid var(--line); border-radius:10px; padding:8px 10px;
+           text-align:left; display:grid; gap:1px; min-width:0;
+           transition:border-color .15s var(--ease), transform .08s var(--ease); }
+.counter b { font:600 20px/1.15 var(--mono); font-variant-numeric:tabular-nums; }
+.counter span { font-size:12px; color:var(--dim); white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+.counter:hover { border-color:var(--line-2); }
+.counter:active { transform:translateY(1px); }
+.counter[aria-pressed="true"] { border-color:var(--accent); }
+.counter.alert b { color:var(--ko); }
+
+/* ---- Touches ---- */
+.keys { display:grid; grid-template-columns:repeat(4, minmax(0,1fr)); gap:8px; }
+.keys.wide { grid-template-columns:none; grid-auto-flow:column; grid-auto-columns:minmax(0,1fr); }
+.key { background:var(--key); border:1px solid var(--line); border-radius:10px; min-height:76px;
+       padding:10px 4px 8px; display:grid; justify-items:center; align-content:center; gap:6px;
+       text-decoration:none; color:var(--txt); text-align:center;
+       transition:transform .08s var(--ease), background .12s var(--ease), border-color .12s var(--ease); }
+.key .lbl { font-size:13px; font-weight:550; line-height:1.2; }
+.key:hover { border-color:var(--line-2); }
+.key:active { transform:translateY(1px); background:var(--key-down); }
+.key[aria-expanded="true"] { border-color:var(--accent); color:var(--accent-txt); }
+.keys.wide .key { min-height:52px; grid-auto-flow:column; justify-content:center; align-items:center;
+                 gap:8px; padding:8px 10px; }
+.keys.wide .key svg { width:20px; height:20px; }
+.hint { font-size:12.5px; color:var(--dim); margin:10px 0 0; }
+@media (hover:none) { .hint .desk { display:none; } }
+
+/* ---- Champs et boutons ---- */
+.field { display:grid; gap:6px; }
+.field label { font-size:13px; font-weight:550; }
+input[type=url], input[type=search], input[type=password], textarea {
+  width:100%; background:var(--field); border:1px solid var(--line-2); border-radius:10px;
+  padding:11px 12px; font-size:16px; line-height:1.4; min-width:0; }
+input::placeholder, textarea::placeholder { color:var(--faint); }
+input:focus, textarea:focus { outline:none; border-color:var(--accent); box-shadow:0 0 0 3px var(--accent-soft); }
+textarea { resize:vertical; min-height:120px; }
+.btn { border-radius:10px; min-height:44px; padding:0 16px; font-size:14px; font-weight:600;
+       white-space:nowrap; display:inline-flex; align-items:center; justify-content:center; gap:8px;
+       transition:transform .08s var(--ease), background .12s var(--ease), border-color .12s var(--ease); }
+.btn:active:not(:disabled) { transform:translateY(1px); }
+.btn:disabled { opacity:.45; }
+.act { background:var(--accent); color:var(--ink); border:1px solid var(--accent); }
+.act:active:not(:disabled) { background:var(--accent-down); }
+.ghost { background:transparent; color:var(--txt); border:1px solid var(--line-2); }
+.ghost:hover:not(:disabled) { border-color:var(--faint); }
+.ghost.danger { color:var(--ko); border-color:var(--ko); }
+.small { min-height:36px; padding:0 12px; font-size:13px; font-weight:550; }
+.btns { display:flex; gap:8px; flex-wrap:wrap; align-items:center; }
+.compose { display:grid; gap:12px; margin-top:12px; padding:14px; border:1px solid var(--line);
+           border-radius:10px; background:var(--window); }
+.msg { font-size:13px; margin:0; }
+.msg.ko { color:var(--ko); }
+
+/* ---- Recherche ---- */
+.searchbar { display:flex; gap:8px; }
+.searchbar .box { position:relative; flex:1; min-width:0; }
+.searchbar .box svg { position:absolute; left:12px; top:50%; transform:translateY(-50%);
+                      color:var(--faint); pointer-events:none; width:20px; height:20px; }
+.searchbar input { padding-left:40px; min-height:48px; }
+.searchbar .act { min-height:48px; }
+#searchmsg { margin:12px 0 0; font-size:14px; }
+#results h3 { font-size:12.5px; font-weight:600; color:var(--dim); margin:18px 0 6px; }
+#results h3:first-child { margin-top:14px; }
+.hits { list-style:none; margin:0; padding:0; display:grid; gap:8px; }
+.hit { border:1px solid var(--line); border-radius:10px; padding:12px 14px; background:var(--window);
+       transition:border-color .12s var(--ease); }
+.hit:hover { border-color:var(--line-2); }
+.hit .kind { font-size:12px; color:var(--dim); margin-bottom:2px; }
+.hit a.notelink { font-weight:600; color:var(--txt); text-decoration:none; overflow-wrap:anywhere; }
+.hit a.notelink:hover { color:var(--accent-txt); text-decoration:underline; }
+.snip { font-size:13.5px; color:var(--dim); margin-top:4px; overflow-wrap:anywhere;
+        display:-webkit-box; -webkit-line-clamp:3; -webkit-box-orient:vertical; overflow:hidden; }
+.foot { margin:12px 0 0; }
+
+/* ---- Envois ---- */
+.sends { list-style:none; margin:12px 0 0; padding:0; display:grid; gap:6px; }
+.send { display:grid; grid-template-columns:minmax(0,1fr) auto; gap:4px 10px; align-items:center;
+        border:1px solid var(--line); border-radius:10px; padding:9px 12px; background:var(--window); }
+.send .ttl { font-size:13.5px; font-weight:550; }
+.send .meta { grid-column:1 / -1; }
+.st { font-size:12.5px; white-space:nowrap; }
+.st.ok { color:var(--ok); }
+.st.ko { color:var(--ko); white-space:normal; text-align:right; }
+progress { width:90px; height:6px; -webkit-appearance:none; appearance:none; border:none;
+           border-radius:3px; background:var(--line); overflow:hidden; vertical-align:middle; }
 progress::-webkit-progress-bar { background:var(--line); border-radius:3px; }
 progress::-webkit-progress-value { background:var(--accent); border-radius:3px; }
 progress::-moz-progress-bar { background:var(--accent); border-radius:3px; }
-.st { font-size:12px; flex:none; white-space:nowrap; }
-.st.ok { color:var(--ok); }
-.st.ko { color:var(--ko); }
-input[type=search] { background:#0d1117; border:1px solid var(--line); color:var(--txt);
-       border-radius:6px; padding:7px 9px; font:inherit; font-size:13px; }
-.compose input[type=search] { flex:1 1 260px; min-width:0; }
-#results h3 { font-size:12px; text-transform:uppercase; letter-spacing:.06em; color:var(--dim);
-              margin:16px 0 6px; font-weight:600; }
-#results h3:first-child { margin-top:14px; }
-.snip { font-size:13px; margin-top:4px; overflow-wrap:anywhere; }
-a.notelink { color:var(--accent); text-decoration:none; overflow-wrap:anywhere; }
-a.notelink:hover { text-decoration:underline; }
-a.ttl.notelink { color:var(--txt); }
-a.ttl.notelink:hover { color:var(--accent); }
-.meta a { color:var(--accent); }
-#reader { background:var(--card); color:var(--txt); border:1px solid var(--line); border-radius:8px;
+.sbar { display:inline-flex; gap:8px; align-items:center; }
+
+/* ---- Documents ---- */
+.filters { display:flex; gap:4px; flex-wrap:wrap; background:var(--window); border:1px solid var(--line);
+           border-radius:10px; padding:3px; }
+.filters button { background:none; border:none; border-radius:7px; min-height:34px; padding:0 12px;
+                  font-size:13px; color:var(--dim); white-space:nowrap; }
+.filters button[aria-pressed="true"] { background:var(--key); color:var(--txt); font-weight:600;
+                                       box-shadow:0 0 0 1px var(--line-2); }
+.n { margin-left:5px; font:500 12px/1 var(--mono); color:var(--faint); }
+.n.ko { color:var(--ko); }
+.list { list-style:none; margin:0; padding:0; }
+.row { display:flex; gap:12px; align-items:center; padding:12px 2px; border-top:1px solid var(--line); position:relative; }
+.row:first-child { border-top:none; }
+.row .grow { flex:1 1 0; min-width:0; }
+.head { display:flex; gap:8px; align-items:center; min-width:0; }
+.ttl { display:block; flex:1 1 auto; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+a.ttl { color:var(--txt); text-decoration:none; font-weight:550; }
+a.ttl:hover { color:var(--accent-txt); text-decoration:underline; }
+span.ttl { font-weight:550; }
+.meta { font-size:12.5px; color:var(--dim); overflow-wrap:anywhere; margin-top:2px; }
+.meta a { color:var(--accent-txt); }
+.err { color:var(--ko); font-size:12.5px; margin-top:4px; overflow-wrap:anywhere; white-space:pre-wrap; }
+.acts { display:flex; gap:6px; align-items:center; flex-wrap:wrap; justify-content:flex-end; flex:none; }
+.pill { font-size:11.5px; font-weight:600; padding:3px 9px; border-radius:99px; white-space:nowrap; flex:none; }
+.up { background:var(--ok-soft); color:var(--ok); }
+.down { background:var(--ko-soft); color:var(--ko); }
+.idle { background:rgba(127,127,127,.14); color:var(--dim); }
+.busy { background:var(--accent-soft); color:var(--accent-txt); }
+.run { position:absolute; left:2px; right:2px; bottom:-1px; height:2px; overflow:hidden; border-radius:2px; }
+.run::after { content:""; display:block; height:100%; width:30%; background:var(--accent); border-radius:2px;
+              animation:slide 1.4s var(--ease) infinite; }
+@keyframes slide { from { transform:translateX(-100%); } to { transform:translateX(340%); } }
+.empty { text-align:center; padding:28px 12px 18px; color:var(--dim); }
+.empty b { display:block; color:var(--txt); font-size:15px; margin-bottom:4px; }
+.pager { display:flex; justify-content:space-between; align-items:center; gap:10px; flex-wrap:wrap; margin-top:12px; }
+.skel { display:block; height:12px; border-radius:6px; background:var(--line); width:45%; margin:6px 0; }
+.skel.w2 { width:70%; }
+
+/* ---- Bandeaux ---- */
+.banner { background:var(--ko-soft); border:1px solid var(--ko); color:var(--ko); border-radius:10px;
+          padding:10px 14px; margin-bottom:14px; font-size:14px; }
+#tokenbar { display:flex; gap:8px; align-items:center; flex-wrap:wrap; margin-bottom:14px; }
+#tokeninput { flex:1 1 220px; max-width:360px; }
+
+/* ---- Dépôt par glisser ---- */
+#drop { position:fixed; inset:0; z-index:20; background:var(--scrim); display:grid; place-items:center;
+        pointer-events:none; opacity:0; transition:opacity .15s var(--ease); }
+#drop.on { opacity:1; }
+#drop div { border:2px dashed var(--accent); border-radius:14px; padding:36px 44px; background:var(--plate);
+            font-size:18px; font-weight:600; text-align:center; transform:scale(.97);
+            transition:transform .2s var(--ease); }
+#drop.on div { transform:scale(1); }
+
+/* ---- Lecteur ---- */
+#reader { background:var(--plate); color:var(--txt); border:1px solid var(--line); border-radius:14px;
           padding:0; width:min(820px, calc(100vw - 24px)); max-width:calc(100vw - 24px);
-          max-height:90vh; max-height:90dvh; }
-#reader[open] { display:flex; flex-direction:column; }
-#reader::backdrop { background:rgba(5,8,12,.7); }
-#reader .rhead { display:flex; gap:10px; align-items:center; justify-content:space-between;
-                 padding:14px 16px; border-bottom:1px solid var(--line); flex:none; }
-#reader-title { font-size:15px; margin:0; text-transform:none; letter-spacing:0; color:var(--txt);
-                min-width:0; overflow-wrap:anywhere; }
-#reader-meta { margin:0; padding:10px 16px 0; font-size:12px; overflow-wrap:anywhere; flex:none; }
-#reader-msg { margin:8px 16px 0; font-size:12px; flex:none; }
-#reader-body { flex:1 1 auto; min-height:0; overflow-y:auto; padding:14px 16px 20px; }
-.racts { display:flex; gap:8px; align-items:center; flex-wrap:wrap; padding:10px 16px 0; flex:none; }
-#reader-edit { display:block; min-height:50vh; font-family:ui-monospace,Menlo,Consolas,monospace;
-               font-size:12.5px; line-height:1.5; }
-.md { line-height:1.6; overflow-wrap:anywhere; }
-.md p, .md ul, .md ol, .md blockquote, .md pre { margin:0 0 12px; }
+          max-height:90vh; max-height:90dvh; box-shadow:0 30px 80px -30px rgba(0,0,0,.6); }
+#reader[open] { display:flex; flex-direction:column; animation:rise .22s var(--ease); }
+#reader::backdrop { background:var(--scrim); }
+#reader .rhead { display:flex; gap:12px; align-items:flex-start; justify-content:space-between;
+                 padding:16px 18px 12px; border-bottom:1px solid var(--line); flex:none; }
+#reader-title { font-size:19px; font-weight:650; line-height:1.3; margin:0; min-width:0; overflow-wrap:anywhere; }
+#reader-meta { margin:0; padding:10px 18px 0; font-size:12.5px; overflow-wrap:anywhere; flex:none; }
+#reader-msg { margin:8px 18px 0; font-size:13px; flex:none; }
+#reader-body { flex:1 1 auto; min-height:0; overflow-y:auto; padding:14px 18px 28px; }
+.racts { display:flex; gap:8px; align-items:center; flex-wrap:wrap; padding:12px 18px 0; flex:none; }
+#reader-edit { display:block; min-height:50vh; font-family:var(--mono); font-size:13.5px; line-height:1.55; }
+@keyframes rise { from { opacity:0; transform:translateY(10px); } to { opacity:1; transform:none; } }
+.md { font-size:16px; line-height:1.65; overflow-wrap:anywhere; max-width:70ch; }
+.md p, .md ul, .md ol, .md blockquote, .md pre { margin:0 0 14px; }
 .md ul, .md ol { padding-left:22px; }
-.md h3, .md h4, .md h5, .md h6 { margin:18px 0 8px; line-height:1.3; color:var(--txt); }
-.md h3 { font-size:17px; }
-.md h4 { font-size:15px; }
-.md h5, .md h6 { font-size:14px; }
-.md blockquote { margin-left:0; padding:2px 12px; border-left:3px solid var(--line); color:var(--dim); }
-.md hr { border:none; border-top:1px solid var(--line); margin:16px 0; }
-.md a { color:var(--accent); }
-.md code, .md pre { font-family:ui-monospace,Menlo,Consolas,monospace; font-size:12.5px;
-                    white-space:pre-wrap; overflow-wrap:anywhere; }
-.md code { background:#0d1117; border:1px solid var(--line); border-radius:4px; padding:0 4px; }
-.md pre { background:#0d1117; border:1px solid var(--line); border-radius:6px; padding:10px 12px; }
+.md li { margin:3px 0; }
+.md h3, .md h4, .md h5, .md h6 { margin:22px 0 8px; line-height:1.3; }
+.md h3 { font-size:20px; }
+.md h4 { font-size:17px; }
+.md h5, .md h6 { font-size:15px; }
+.md blockquote { margin-left:0; padding:2px 14px; border-left:3px solid var(--accent); color:var(--dim); }
+.md hr { border:none; border-top:1px solid var(--line); margin:18px 0; }
+.md a { color:var(--accent-txt); }
+.md code, .md pre { font-family:var(--mono); font-size:13px; white-space:pre-wrap; overflow-wrap:anywhere; }
+.md code { background:var(--window); border:1px solid var(--line); border-radius:5px; padding:0 5px; }
+.md pre { background:var(--window); border:1px solid var(--line); border-radius:10px; padding:12px 14px; }
 .md pre code { background:none; border:none; padding:0; }
-@media (max-width:600px) {
+
+/* ---- Entrée de la page : chaque plaque arrive à son tour ---- */
+.rise { animation:rise .45s var(--ease) both; }
+.rise.d1 { animation-delay:.05s; }
+.rise.d2 { animation-delay:.1s; }
+
+@media (max-width:620px) {
+  .page { padding-top:8px; }
+  .plate { padding:14px; }
+  .keys { gap:6px; }
+  .key { min-height:70px; }
   .row { flex-wrap:wrap; }
   .row .grow { flex-basis:100%; }
   .acts { justify-content:flex-start; }
-  .sbar { min-width:0; width:100%; }
+  .searchbar .act { padding:0 14px; }
+  #reader { width:100vw; max-width:100vw; height:100dvh; max-height:100dvh; border-radius:0; border:none; }
 }
 @media (prefers-reduced-motion: reduce) {
   * { transition:none !important; animation:none !important; }
+  .run::after { width:100%; opacity:.5; }
 }
 </style>
 </head>
 <body>
-<header>
-  <h1>Mémoire <span id="host" class="dim"></span></h1>
-  <nav class="toplinks" aria-label="Accès">
-    <a id="wiki" class="ghostlink" href="#note=knowledge%2Findex.md">Wiki</a>
-    <a id="cd" class="ghostlink" href="/cd" hidden>Lecteur de CD</a>
-    <a id="admin" class="ghostlink">Administration</a>
-  </nav>
-</header>
-<main>
-  <div id="banner" class="banner" role="status" hidden></div>
-
-  <div id="tokenbar" hidden>
-    <input id="tokeninput" type="password" placeholder="Jeton de la box"
-           aria-label="Jeton de la box" autocomplete="off">
-    <button type="button" class="ghost" id="tokensave">Enregistrer</button>
-    <span id="tokenmsg" class="msg" role="status"></span>
+<div class="page">
+<header class="top">
+  <div class="brand">
+    <span class="mark" aria-hidden="true"><svg class="i" viewBox="0 0 24 24"><path d="M3 19a9 9 0 0 1 9 0a9 9 0 0 1 9 0"/><path d="M3 6a9 9 0 0 1 9 0a9 9 0 0 1 9 0"/><path d="M3 6l0 13"/><path d="M12 6l0 13"/><path d="M21 6l0 13"/></svg></span>
+    <h1>Mémoire</h1>
+    <span id="host"></span>
   </div>
+</header>
 
-  <section class="card" aria-labelledby="h-search">
-    <h2 id="h-search">Chercher</h2>
-    <div class="compose">
-      <input type="search" id="q" placeholder="Une question, un nom, un sujet"
-             aria-label="Chercher dans la mémoire" maxlength="500" autocomplete="off">
-      <button type="button" class="act" id="find" disabled>Chercher</button>
+<div id="banner" class="banner" role="status" hidden></div>
+<div id="tokenbar" hidden>
+  <input id="tokeninput" type="password" placeholder="Jeton de la box"
+         aria-label="Jeton de la box" autocomplete="off">
+  <button type="button" class="btn ghost small" id="tokensave">Enregistrer</button>
+  <span id="tokenmsg" class="msg" role="status"></span>
+</div>
+
+<main class="layout">
+  <aside class="deck" aria-label="La box">
+    <section class="plate rise" id="state-panel" aria-labelledby="state-title">
+      <div class="window">
+        <div class="state" role="status" aria-live="polite">
+          <span id="lamp" class="lamp" aria-hidden="true"></span>
+          <div>
+            <p id="state-title">Connexion à la box</p>
+            <p id="state-sub"></p>
+          </div>
+        </div>
+        <div class="counters" role="group" aria-label="Documents par état">
+          <button type="button" class="counter" id="c-done" aria-pressed="false"><b>0</b><span>En mémoire</span></button>
+          <button type="button" class="counter" id="c-run" aria-pressed="false"><b>0</b><span>En cours</span></button>
+          <button type="button" class="counter" id="c-fail" aria-pressed="false"><b>0</b><span>En échec</span></button>
+        </div>
+      </div>
+    </section>
+
+    <section class="plate rise d1" id="add-panel" aria-labelledby="h-depot">
+      <h2 id="h-depot">Ajouter à la mémoire</h2>
+      <div class="keys" role="group" aria-label="Ajouter">
+        <button type="button" class="key" id="k-file">
+          <svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M14 3v4a1 1 0 0 0 1 1h4"/><path d="M17 21h-10a2 2 0 0 1 -2 -2v-14a2 2 0 0 1 2 -2h7l5 5v11a2 2 0 0 1 -2 2z"/><path d="M12 11v6"/><path d="M9.5 13.5l2.5 -2.5l2.5 2.5"/></svg>
+          <span class="lbl">Fichier</span>
+        </button>
+        <button type="button" class="key" id="k-photo">
+          <svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 7h1a2 2 0 0 0 2 -2a1 1 0 0 1 1 -1h6a1 1 0 0 1 1 1a2 2 0 0 0 2 2h1a2 2 0 0 1 2 2v9a2 2 0 0 1 -2 2h-14a2 2 0 0 1 -2 -2v-9a2 2 0 0 1 2 -2"/><path d="M9 13a3 3 0 1 0 6 0a3 3 0 0 0 -6 0"/></svg>
+          <span class="lbl">Photo</span>
+        </button>
+        <button type="button" class="key" id="k-url" aria-expanded="false" aria-controls="compose">
+          <svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 15l6 -6"/><path d="M11 6l.463 -.536a5 5 0 0 1 7.071 7.072l-.534 .464"/><path d="M13 18l-.397 .534a5.068 5.068 0 0 1 -7.127 0a4.972 4.972 0 0 1 0 -7.071l.524 -.463"/></svg>
+          <span class="lbl">Page web</span>
+        </button>
+        <button type="button" class="key" id="k-text" aria-expanded="false" aria-controls="compose">
+          <svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20h4l10.5 -10.5a2.828 2.828 0 1 0 -4 -4l-10.5 10.5v4"/><path d="M13.5 6.5l4 4"/></svg>
+          <span class="lbl">Texte</span>
+        </button>
+      </div>
+      <input type="file" id="file" multiple accept="__ACCEPT__" class="sr-only"
+             tabindex="-1" aria-hidden="true">
+      <input type="file" id="photo" multiple accept="image/jpeg,image/png,image/webp" class="sr-only"
+             tabindex="-1" aria-hidden="true">
+
+      <div id="compose" class="compose" hidden>
+        <div class="field" id="f-url">
+          <label for="url">Adresse de la page ou de la vidéo YouTube</label>
+          <input type="url" id="url" inputmode="url" placeholder="https://"
+                 autocomplete="off" autocapitalize="off" spellcheck="false">
+        </div>
+        <div class="field" id="f-text">
+          <label for="text">Texte à garder</label>
+          <textarea id="text" rows="5" placeholder="Une idée, un compte rendu, une adresse à retenir"></textarea>
+        </div>
+        <div class="btns">
+          <button type="button" class="btn act" id="send" disabled>Mémoriser</button>
+          <button type="button" class="btn ghost" id="cancel">Annuler</button>
+        </div>
+      </div>
+      <p class="hint" id="drophint"><span class="desk">Ou glisser des fichiers sur la page, ou les coller. </span>PDF, Word, PowerPoint, images, Markdown, texte, HTML : __MAX_MB__ Mo au plus par fichier.</p>
+      <ul id="sends" class="sends" aria-live="polite" hidden></ul>
+      <p class="foot"><button type="button" class="btn ghost small" id="clear" hidden>Effacer la liste</button></p>
+    </section>
+
+    <section class="plate rise d2" id="read-panel" aria-labelledby="h-lire">
+      <h2 id="h-lire">Consulter</h2>
+      <nav class="keys wide" aria-label="Consulter">
+        <a id="wiki" class="key" href="#note=knowledge%2Findex.md">
+          <svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 19a9 9 0 0 1 9 0a9 9 0 0 1 9 0"/><path d="M3 6a9 9 0 0 1 9 0a9 9 0 0 1 9 0"/><path d="M3 6l0 13"/><path d="M12 6l0 13"/><path d="M21 6l0 13"/></svg>
+          <span class="lbl">Wiki</span></a>
+        <a id="cd" class="key" href="/cd" hidden>
+          <svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 12m-9 0a9 9 0 1 0 18 0a9 9 0 1 0 -18 0"/><path d="M12 12m-1 0a1 1 0 1 0 2 0a1 1 0 1 0 -2 0"/><path d="M7 12a5 5 0 0 1 5 -5"/><path d="M12 17a5 5 0 0 0 5 -5"/></svg>
+          <span class="lbl">Lecteur de CD</span></a>
+        <a id="admin" class="key">
+          <svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 10a2 2 0 1 0 4 0a2 2 0 0 0 -4 0"/><path d="M6 4v4"/><path d="M6 12v8"/><path d="M10 16a2 2 0 1 0 4 0a2 2 0 0 0 -4 0"/><path d="M12 4v10"/><path d="M12 18v2"/><path d="M16 7a2 2 0 1 0 4 0a2 2 0 0 0 -4 0"/><path d="M18 4v1"/><path d="M18 9v11"/></svg>
+          <span class="lbl">Réglages</span></a>
+      </nav>
+    </section>
+  </aside>
+
+  <section class="plate rise" id="search-panel" aria-labelledby="h-search">
+    <h2 id="h-search">Chercher dans la mémoire</h2>
+    <div class="searchbar">
+      <div class="box">
+        <svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M10 10m-7 0a7 7 0 1 0 14 0a7 7 0 1 0 -14 0"/><path d="M21 21l-6 -6"/></svg>
+        <input type="search" id="q" placeholder="Un mot, un nom, un sujet"
+               aria-label="Chercher dans la mémoire" maxlength="500" autocomplete="off" enterkeyhint="search">
+      </div>
+      <button type="button" class="btn act" id="find" disabled>Chercher</button>
     </div>
     <p id="searchmsg" class="dim" role="status" hidden></p>
     <div id="results" hidden></div>
-    <p class="foot"><button type="button" class="ghost" id="searchclear" hidden>Effacer</button></p>
+    <p class="foot"><button type="button" class="btn ghost small" id="searchclear" hidden>Effacer la recherche</button></p>
   </section>
 
-  <section class="card" aria-labelledby="h-depot">
-    <h2 id="h-depot">Déposer</h2>
-    <div class="drop" id="drop">
-      <p>Glisser des fichiers ici</p>
-      <button type="button" class="ghost" id="pick">Choisir des fichiers</button>
-      <input type="file" id="file" multiple accept="__ACCEPT__" class="sr-only"
-             tabindex="-1" aria-hidden="true">
-      <p class="hint">PDF, Word, PowerPoint, images, Markdown, texte, HTML. __MAX_MB__ Mo au plus par fichier.</p>
+  <section class="plate rise d1" id="docs-panel" aria-labelledby="h-docs">
+    <div class="ph">
+      <h2 id="h-docs">Documents</h2>
+      <div class="filters" id="filters" role="group" aria-label="Filtrer les documents"></div>
     </div>
-    <div class="compose">
-      <textarea id="text" rows="2" placeholder="Coller l'adresse d'une page ou d'une vidéo YouTube, ou écrire une note"
-                aria-label="Adresse web ou note"></textarea>
-      <button type="button" class="act" id="send" disabled>Mémoriser</button>
-    </div>
-    <ul id="sends" class="sends" aria-live="polite" hidden></ul>
-    <p class="foot"><button type="button" class="ghost" id="clear" hidden>Effacer la liste</button></p>
-  </section>
-
-  <section class="card" aria-labelledby="h-docs">
-    <h2 id="h-docs">Documents</h2>
-    <div class="filters" id="filters" role="group" aria-label="Filtrer les documents"></div>
-    <p id="empty" class="dim" hidden></p>
+    <div id="empty" class="empty" hidden></div>
     <ul id="docs" class="list" aria-label="Liste des documents" hidden></ul>
     <nav class="pager" id="pager" aria-label="Pages" hidden>
-      <button type="button" class="ghost" id="prev">Précédents</button>
+      <button type="button" class="btn ghost small" id="prev">Précédents</button>
       <span id="pageinfo" class="dim"></span>
-      <button type="button" class="ghost" id="next">Suivants</button>
+      <button type="button" class="btn ghost small" id="next">Suivants</button>
     </nav>
   </section>
 </main>
+</div>
+
+<div id="drop" aria-hidden="true"><div>Lâcher pour ajouter à la mémoire</div></div>
+
 <dialog id="reader" aria-labelledby="reader-title">
   <header class="rhead">
     <h2 id="reader-title"></h2>
-    <button type="button" class="ghost" id="reader-close">Fermer</button>
+    <button type="button" class="btn ghost small" id="reader-close">Fermer</button>
   </header>
   <p id="reader-meta" class="dim"></p>
   <p id="reader-msg" class="dim" role="status" hidden></p>
@@ -242,6 +463,8 @@ const S = {
   listAgain: false,
   timer: null,
   netDown: false,
+  health: null,
+  healthAt: 0,
   confirmId: null,
   rowMsg: {},
   busy: {},
@@ -249,6 +472,7 @@ const S = {
   focusRole: null,
   queue: [],
   running: false,
+  mode: '',
   searchSeq: 0,
   searchBusy: false,
   noteSeq: 0,
@@ -262,8 +486,12 @@ const S = {
 const el = {
   host: $('#host'), admin: $('#admin'), cd: $('#cd'), banner: $('#banner'),
   tokenbar: $('#tokenbar'), tokeninput: $('#tokeninput'), tokensave: $('#tokensave'),
-  tokenmsg: $('#tokenmsg'), drop: $('#drop'), pick: $('#pick'), file: $('#file'),
-  text: $('#text'), send: $('#send'), sends: $('#sends'), clear: $('#clear'),
+  tokenmsg: $('#tokenmsg'), drop: $('#drop'), file: $('#file'), photo: $('#photo'),
+  kFile: $('#k-file'), kPhoto: $('#k-photo'), kUrl: $('#k-url'), kText: $('#k-text'),
+  compose: $('#compose'), fUrl: $('#f-url'), fText: $('#f-text'), url: $('#url'),
+  text: $('#text'), send: $('#send'), cancel: $('#cancel'), sends: $('#sends'), clear: $('#clear'),
+  lamp: $('#lamp'), stateTitle: $('#state-title'), stateSub: $('#state-sub'),
+  cDone: $('#c-done'), cRun: $('#c-run'), cFail: $('#c-fail'), docsPanel: $('#docs-panel'),
   filters: $('#filters'), empty: $('#empty'), docs: $('#docs'), pager: $('#pager'),
   prev: $('#prev'), next: $('#next'), pageinfo: $('#pageinfo'),
   q: $('#q'), find: $('#find'), searchmsg: $('#searchmsg'), results: $('#results'),
@@ -322,6 +550,8 @@ function fullDate(iso) {
   return isNaN(t) ? '' : new Date(t).toLocaleString('fr-FR');
 }
 
+function plural(n, one, many) { return n + ' ' + (n === 1 ? one : many); }
+
 // Une ligne wiki : nombre d'articles créés et complétés (0 tant que la ligne n'est pas finie).
 function wikiCount(doc) {
   const m = doc.meta || {};
@@ -371,6 +601,7 @@ function errMsg(res) {
 function setBanner(msg) {
   el.banner.textContent = msg || '';
   el.banner.hidden = !msg;
+  renderStatus();
 }
 
 function onAuthFail() {
@@ -423,6 +654,52 @@ function filterTotal() {
   return countOf(f.statuses);
 }
 
+// ---- État de la box : ce qu'affiche la fenêtre en haut de la façade ----
+async function loadHealth() {
+  S.healthAt = Date.now();
+  const res = await call('GET', '/health');
+  S.health = res.status === 200 ? res.data : null;
+  renderStatus();
+}
+
+function statusOf() {
+  const c = S.counts || {};
+  const active = (c.queued || 0) + (c.processing || 0) + (c.deleting || 0);
+  const failed = c.failed || 0;
+  const done = c.done || 0;
+  const vault = S.health && S.health.vault;
+  if (S.netDown) return ['ko', 'La box ne répond pas', 'Vérifier qu’elle est allumée et sur le même réseau. Nouvel essai automatique.'];
+  if (S.health && S.health.db === false) return ['ko', 'La mémoire est indisponible', 'Ouvrir les réglages, onglet État, pour voir ce qui ne va pas.'];
+  if (!S.loaded) return ['', 'Connexion à la box', ''];
+  if (active) {
+    return ['busy', plural(active, 'document en cours de traitement', 'documents en cours de traitement'),
+            failed ? plural(failed, 'autre est en échec.', 'autres sont en échec.')
+                   : 'Vous pouvez continuer : la box travaille en arrière-plan.'];
+  }
+  if (failed) return ['warn', failed === 1 ? 'Un document n’a pas pu être lu' : failed + ' documents n’ont pas pu être lus',
+                      'Les retrouver dans la liste : « Relancer » ou « Retirer ».'];
+  if (vault && vault.state === 'error') return ['warn', 'Les notes ne partent plus vers Obsidian', 'Le détail est dans les réglages, onglet État.'];
+  return ['ok', 'Tout va bien', done ? plural(done, 'document en mémoire.', 'documents en mémoire.')
+                                     : 'La mémoire est vide : ajouter un premier document.'];
+}
+
+function renderStatus() {
+  const [cls, title, sub] = statusOf();
+  el.lamp.className = 'lamp ' + cls;
+  el.stateTitle.textContent = title;
+  el.stateSub.textContent = sub;
+  el.stateSub.hidden = !sub;
+  const c = S.counts || {};
+  const run = (c.queued || 0) + (c.processing || 0) + (c.deleting || 0);
+  el.cDone.querySelector('b').textContent = String(c.done || 0);
+  el.cRun.querySelector('b').textContent = String(run);
+  el.cFail.querySelector('b').textContent = String(c.failed || 0);
+  el.cFail.classList.toggle('alert', (c.failed || 0) > 0);
+  el.cDone.setAttribute('aria-pressed', String(S.filter === FILTERS[2].key));
+  el.cRun.setAttribute('aria-pressed', String(S.filter === FILTERS[1].key));
+  el.cFail.setAttribute('aria-pressed', String(S.filter === FILTERS[3].key));
+}
+
 // Liste : une seule requête à la fois. Une demande pendant une requête est mémorisée.
 async function loadList() {
   if (S.listBusy) { S.listAgain = true; return; }
@@ -445,6 +722,7 @@ async function loadList() {
     setBanner('Erreur inattendue : ' + e.message);
   }
   S.listBusy = false;
+  if (Date.now() - S.healthAt > 20000) loadHealth();
   if (S.listAgain) {
     S.listAgain = false;
     return loadList();
@@ -506,6 +784,7 @@ function renderChrome() {
   for (const t of el.docs.querySelectorAll('time[data-iso]')) {
     t.textContent = when(t.dataset.iso);
   }
+  renderStatus();
 }
 
 function renderList() {
@@ -524,9 +803,10 @@ function renderList() {
   el.docs.hidden = empty;
   el.empty.hidden = !empty;
   if (empty) {
-    el.empty.textContent = countOf(FILTERS[0].statuses) === 0
-      ? 'Aucun document pour l’instant. Déposer un fichier ou coller une adresse ci-dessus.'
-      : 'Aucun document dans cet état.';
+    el.empty.replaceChildren(...(countOf(FILTERS[0].statuses) === 0
+      ? [h('b', {text: 'Aucun document pour l’instant'}),
+         'Ajouter un fichier, une photo, une page web ou un texte avec les touches « Ajouter à la mémoire ».']
+      : [h('b', {text: 'Aucun document dans cet état'}), 'Choisir « Tous » pour revoir toute la liste.']));
   }
   if (S.focusId) {
     const id = S.focusId;
@@ -562,7 +842,7 @@ function docRow(doc) {
   const rowMsg = S.rowMsg[doc.id];
 
   const body = h('div', {class: 'grow'},
-    h('div', {class: 'head'}, h('span', {class: 'pill ' + cls, text: label}), titleEl),
+    h('div', {class: 'head'}, titleEl, h('span', {class: 'pill ' + cls, text: label})),
     h('div', {class: 'meta'}, provenanceNode(doc), ' · ', date),
     (doc.status === 'failed' && doc.error) ? h('div', {class: 'err', text: doc.error}) : null,
     (doc.status === 'deleting' && doc.error) ? h('div', {class: 'meta', text: doc.error}) : null,
@@ -572,21 +852,23 @@ function docRow(doc) {
   if (S.confirmId === doc.id) {
     acts.append(
       h('span', {class: 'dim', text: 'Retirer de la mémoire ?'}),
-      h('button', {type: 'button', class: 'ghost danger', 'data-role': 'confirmer', disabled: busy,
+      h('button', {type: 'button', class: 'btn ghost small danger', 'data-role': 'confirmer', disabled: busy,
                    text: 'Retirer', on: {click: () => doDelete(doc.id)}}),
-      h('button', {type: 'button', class: 'ghost', 'data-role': 'annuler', text: 'Annuler',
+      h('button', {type: 'button', class: 'btn ghost small', 'data-role': 'annuler', text: 'Annuler',
                    on: {click: () => cancelConfirm(doc.id)}}));
   } else {
     if (doc.status === 'failed') {
-      acts.append(h('button', {type: 'button', class: 'ghost', 'data-role': 'relancer', disabled: busy,
+      acts.append(h('button', {type: 'button', class: 'btn act small', 'data-role': 'relancer', disabled: busy,
                               text: 'Relancer', on: {click: () => doRetry(doc.id)}}));
     }
     if (doc.status !== 'deleting' && doc.kind !== 'wiki' && (!isSession || doc.status === 'failed')) {
-      acts.append(h('button', {type: 'button', class: 'ghost', 'data-role': 'retirer', disabled: busy,
+      acts.append(h('button', {type: 'button', class: 'btn ghost small', 'data-role': 'retirer', disabled: busy,
                               text: 'Retirer', on: {click: () => askConfirm(doc.id)}}));
     }
   }
-  return h('li', {class: 'row', 'data-id': doc.id}, body, acts);
+  const working = doc.status === 'processing' || doc.status === 'deleting';
+  return h('li', {class: 'row', 'data-id': doc.id}, body, acts,
+           working ? h('span', {class: 'run', 'aria-hidden': 'true'}) : null);
 }
 
 function askConfirm(id) {
@@ -640,7 +922,44 @@ function selectFilter(key) {
   if (key === S.filter) return;
   S.filter = key;
   S.offset = 0;
+  renderChrome();
   loadList();
+}
+
+// Un compteur de la fenêtre ouvre la liste sur cet état ; un second appui revient à tout.
+function counterFilter(key) {
+  selectFilter(S.filter === key ? '' : key);
+  el.docsPanel.scrollIntoView({behavior: 'smooth', block: 'start'});
+}
+
+// ---- Ajouter : touches, champ d'adresse, texte ----
+function openCompose(mode, value) {
+  S.mode = mode;
+  el.compose.hidden = false;
+  el.fUrl.hidden = mode !== 'url';
+  el.fText.hidden = mode !== 'text';
+  el.kUrl.setAttribute('aria-expanded', String(mode === 'url'));
+  el.kText.setAttribute('aria-expanded', String(mode === 'text'));
+  const field = mode === 'url' ? el.url : el.text;
+  if (value !== undefined) field.value = value;
+  updateSendBtn();
+  field.focus();
+}
+
+function closeCompose() {
+  S.mode = '';
+  el.compose.hidden = true;
+  el.kUrl.setAttribute('aria-expanded', 'false');
+  el.kText.setAttribute('aria-expanded', 'false');
+}
+
+function toggleCompose(mode) {
+  if (S.mode === mode) closeCompose();
+  else openCompose(mode);
+}
+
+function composeField() {
+  return S.mode === 'url' ? el.url : el.text;
 }
 
 // Envois : un par un, dans l'ordre.
@@ -662,23 +981,38 @@ function enqueueFiles(list) {
   pump();
 }
 
+// Une adresse saisie sans http(s) (« lemonde.fr/article ») est complétée en https.
+function asUrl(s) {
+  if (/^https?:\/\/\S+$/i.test(s)) return s;
+  if (/^[a-z0-9-]+(\.[a-z0-9-]+)+(\/\S*)?$/i.test(s)) return 'https://' + s;
+  return '';
+}
+
 function sendText() {
-  const raw = el.text.value;
+  const field = composeField();
+  if (!field) return;
+  const raw = field.value;
   const content = raw.trim();
   if (!content) return;
   // Le même texte déjà en file (double clic) : ne pas l'envoyer deux fois.
   if (S.queue.some((i) => (i.state === 'wait' || i.state === 'send') && i.source !== undefined
                           && i.source.trim() === content)) return;
   let payload, label;
-  if (/^https?:\/\/\S+$/i.test(content)) {
-    payload = {url: content};
-    label = content;
+  const url = S.mode === 'url' ? asUrl(content) : (/^https?:\/\/\S+$/i.test(content) ? content : '');
+  if (S.mode === 'url' && !url) {
+    field.setCustomValidity('Adresse web attendue, par exemple https://exemple.fr/page');
+    field.reportValidity();
+    return;
+  }
+  if (url) {
+    payload = {url: url};
+    label = url;
   } else {
     const first = content.split(/\r?\n/).map((s) => s.trim()).find(Boolean) || '';
     payload = {text: content, title: Array.from(first).slice(0, 80).join('')};
     label = payload.title;
   }
-  S.queue.push({label: label, payload: payload, source: raw, state: 'wait', pct: 0, msg: ''});
+  S.queue.push({label: label, payload: payload, source: raw, field: field, state: 'wait', pct: 0, msg: ''});
   renderSends();
   pump();
 }
@@ -748,9 +1082,10 @@ async function pump() {
     while ((item = S.queue.find((i) => i.state === 'wait'))) {
       await runItem(item);
       if (item.state === 'ok' || item.state === 'dup') {
-        if (item.source !== undefined && el.text.value.trim() === item.source.trim()) {
-          el.text.value = '';
+        if (item.field && item.field.value.trim() === item.source.trim()) {
+          item.field.value = '';
           updateSendBtn();
+          if (composeField() === item.field) closeCompose();
         }
         loadList();
       }
@@ -770,7 +1105,7 @@ function sendRow(item) {
     if (item.file) {
       const p = h('progress', {max: '100'});
       p.value = item.pct || 0;
-      st = h('span', {class: 'sbar'}, p, h('span', {class: 'meta', text: (item.pct || 0) + ' %'}));
+      st = h('span', {class: 'sbar'}, p, h('span', {class: 'st dim', text: (item.pct || 0) + ' %'}));
     } else {
       st = h('span', {class: 'st dim', text: 'Envoi en cours'});
     }
@@ -781,11 +1116,10 @@ function sendRow(item) {
   } else {
     st = h('span', {class: 'st ko', text: item.msg});
   }
-  return h('li', {class: 'row'},
-    h('div', {class: 'grow'},
-      h('span', {class: 'ttl', title: item.label, text: item.label}),
-      item.sizeTxt ? h('div', {class: 'meta', text: item.sizeTxt}) : null),
-    st);
+  return h('li', {class: 'send'},
+    h('span', {class: 'ttl', title: item.label, text: item.label}),
+    st,
+    item.sizeTxt ? h('div', {class: 'meta', text: item.sizeTxt}) : null);
 }
 
 function renderSends() {
@@ -795,7 +1129,9 @@ function renderSends() {
 }
 
 function updateSendBtn() {
-  el.send.disabled = !el.text.value.trim();
+  const field = composeField();
+  el.send.disabled = !field || !field.value.trim();
+  if (field) field.setCustomValidity('');
 }
 
 // Note liée à une ligne de documents : document prêt, ou session avec son journal.
@@ -842,6 +1178,18 @@ function snip(text, prefix) {
   return s ? h('div', {class: 'snip', text: (prefix || '') + s}) : null;
 }
 
+// Nature d'une note, dite en mots, d'après son chemin dans le vault.
+function pathLabel(path) {
+  if (/^knowledge\/concepts\//.test(path)) return 'Fiche du wiki';
+  if (/^knowledge\//.test(path)) return 'Wiki';
+  const d = /^daily\/(\d{4}-\d{2}-\d{2})/.exec(path);
+  if (d) {
+    const t = Date.parse(d[1] + 'T12:00:00');
+    return isNaN(t) ? 'Journal' : 'Journal du ' + new Date(t).toLocaleDateString('fr-FR', {day: 'numeric', month: 'long', year: 'numeric'});
+  }
+  return path ? 'Document' : '';
+}
+
 // ---- Recherche ----
 function searchMsg(text, cls) {
   el.searchmsg.className = cls || 'dim';
@@ -865,31 +1213,29 @@ function hitTitle(path, title) {
 
 function passageRow(p) {
   const path = String(p.path || '');
-  return h('li', {class: 'row'},
-    h('div', {class: 'grow'},
-      hitTitle(path, p.title),
-      path ? h('div', {class: 'meta', text: path}) : null,
-      snip(p.text, '')));
+  return h('li', {class: 'hit'},
+    path ? h('div', {class: 'kind', text: pathLabel(path)}) : null,
+    hitTitle(path, p.title),
+    snip(p.text, ''));
 }
 
 function noteRow(n) {
   const path = String(n.path || '');
-  const meta = [path, n.updated ? 'mis à jour ' + n.updated : ''].filter(Boolean).join(' · ');
-  return h('li', {class: 'row'},
-    h('div', {class: 'grow'},
-      hitTitle(path, n.title),
-      meta ? h('div', {class: 'meta', text: meta}) : null,
-      snip(n.summary, ''),
-      snip(n.extract, 'Extrait : ')));
+  const kind = [pathLabel(path), n.updated ? 'mis à jour ' + n.updated : ''].filter(Boolean).join(' · ');
+  return h('li', {class: 'hit'},
+    kind ? h('div', {class: 'kind', text: kind}) : null,
+    hitTitle(path, n.title),
+    snip(n.summary, ''),
+    snip(n.extract, 'Extrait : '));
 }
 
 function renderResults(passages, notes) {
   const groups = [];
-  if (passages.length) {
-    groups.push(h('h3', {text: 'Documents'}), h('ul', {class: 'list'}, passages.map((p) => passageRow(p))));
-  }
   if (notes.length) {
-    groups.push(h('h3', {text: 'Journal et wiki'}), h('ul', {class: 'list'}, notes.map((n) => noteRow(n))));
+    groups.push(h('h3', {text: 'Journal et wiki'}), h('ul', {class: 'hits'}, notes.map((n) => noteRow(n))));
+  }
+  if (passages.length) {
+    groups.push(h('h3', {text: 'Documents'}), h('ul', {class: 'hits'}, passages.map((p) => passageRow(p))));
   }
   el.results.replaceChildren(...groups);
   el.results.hidden = groups.length === 0;
@@ -914,9 +1260,10 @@ function showSearch(q, res) {
   if (!notes.length && !passages.length) {
     el.results.replaceChildren();
     el.results.hidden = true;
-    searchMsg('Aucun résultat pour « ' + q + ' ».', 'dim');
+    searchMsg('Aucun résultat pour « ' + q + ' ». Essayer d’autres mots, plus simples.', 'dim');
   } else {
-    searchMsg('', 'dim');
+    const n = notes.length + passages.length;
+    searchMsg(plural(n, 'résultat', 'résultats') + ' pour « ' + q + ' ». Ouvrir un titre pour le lire.', 'dim');
     renderResults(passages, notes);
   }
   syncClear();
@@ -998,7 +1345,7 @@ function leaveReader(e) {
 async function loadNote(path) {
   const seq = ++S.noteSeq;
   resetNote();
-  el.readerTitle.textContent = path;
+  el.readerTitle.textContent = pathLabel(path) || path;
   el.readerMeta.replaceChildren();
   el.readerBody.replaceChildren();
   readerMsg('Lecture en cours', 'dim');
@@ -1076,24 +1423,24 @@ function renderActs() {
   let nodes;
   if (S.noteMode === 'edit') {
     nodes = [
-      h('button', {type: 'button', class: 'act', 'data-role': 'enregistrer', disabled: busy,
+      h('button', {type: 'button', class: 'btn act small', 'data-role': 'enregistrer', disabled: busy,
                    text: 'Enregistrer', on: {click: saveNote}}),
-      h('button', {type: 'button', class: 'ghost', 'data-role': 'annuler-modif', disabled: busy,
+      h('button', {type: 'button', class: 'btn ghost small', 'data-role': 'annuler-modif', disabled: busy,
                    text: 'Annuler', on: {click: cancelEdit}}),
     ];
   } else if (S.noteConfirm) {
     nodes = [
       h('span', {class: 'dim', text: 'Retirer cette fiche du wiki ?'}),
-      h('button', {type: 'button', class: 'ghost danger', 'data-role': 'confirmer-retrait', disabled: busy,
+      h('button', {type: 'button', class: 'btn ghost small danger', 'data-role': 'confirmer-retrait', disabled: busy,
                    text: 'Retirer', on: {click: removeNote}}),
-      h('button', {type: 'button', class: 'ghost', 'data-role': 'annuler-retrait', disabled: busy,
+      h('button', {type: 'button', class: 'btn ghost small', 'data-role': 'annuler-retrait', disabled: busy,
                    text: 'Annuler', on: {click: cancelRemove}}),
     ];
   } else {
     nodes = [
-      h('button', {type: 'button', class: 'ghost', 'data-role': 'modifier', disabled: busy,
+      h('button', {type: 'button', class: 'btn ghost small', 'data-role': 'modifier', disabled: busy,
                    text: 'Modifier', on: {click: startEdit}}),
-      h('button', {type: 'button', class: 'ghost', 'data-role': 'retirer-fiche', disabled: busy,
+      h('button', {type: 'button', class: 'btn ghost small', 'data-role': 'retirer-fiche', disabled: busy,
                    text: 'Retirer', on: {click: askRemove}}),
     ];
   }
@@ -1190,9 +1537,9 @@ async function removeNote() {
 }
 
 function noteMeta(data, front) {
-  const parts = [String(data.path || '')];
+  const parts = [pathLabel(String(data.path || '')) || String(data.path || '')];
   if (front.source) {
-    parts.push(' · ', isHttp(front.source) ? extLink(front.source, front.source) : front.source);
+    parts.push(' · ', isHttp(front.source) ? extLink(front.source, hostOf(front.source)) : front.source);
   }
   const when = front.imported || front.updated;
   if (when) parts.push(' · ', when);
@@ -1313,7 +1660,7 @@ function inline(text) {
       const target = m[2].trim();
       const label = (m[3] || '').trim();
       if (target.startsWith('originals/')) out.push(label || target.split('/').pop());
-      else if (target) out.push(h('a', {class: 'notelink', href: '#note=' + encodeURIComponent(target), text: label || target}));
+      else if (target) out.push(h('a', {class: 'notelink', href: '#note=' + encodeURIComponent(target), text: label || target.split('/').pop().replace(/\.md$/, '')}));
       else if (label) out.push(label);
     } else if (m[4] !== undefined) {
       if (m[4]) out.push(m[4]);
@@ -1336,6 +1683,10 @@ function inline(text) {
   return out;
 }
 
+function inField(t) {
+  return !!t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.isContentEditable);
+}
+
 function init() {
   el.host.textContent = location.hostname || '';
   if (location.hostname) el.admin.href = 'http://' + location.hostname + ':8080';
@@ -1352,18 +1703,31 @@ function init() {
 
   for (const f of FILTERS) {
     f.nEl = h('span', {class: 'n', text: '0'});
-    f.btn = h('button', {type: 'button', class: 'ghost', 'aria-pressed': 'false',
-                         on: {click: () => selectFilter(f.key)}}, f.label, ' ', f.nEl);
+    f.btn = h('button', {type: 'button', 'aria-pressed': 'false',
+                         on: {click: () => selectFilter(f.key)}}, f.label, f.nEl);
     el.filters.append(f.btn);
   }
+  el.cDone.addEventListener('click', () => counterFilter(FILTERS[2].key));
+  el.cRun.addEventListener('click', () => counterFilter(FILTERS[1].key));
+  el.cFail.addEventListener('click', () => counterFilter(FILTERS[3].key));
 
-  el.pick.addEventListener('click', () => el.file.click());
-  el.file.addEventListener('change', () => {
-    const picked = Array.from(el.file.files || []);
-    el.file.value = '';
-    enqueueFiles(picked);
-  });
+  el.kFile.addEventListener('click', () => el.file.click());
+  el.kPhoto.addEventListener('click', () => el.photo.click());
+  el.kUrl.addEventListener('click', () => toggleCompose('url'));
+  el.kText.addEventListener('click', () => toggleCompose('text'));
+  for (const input of [el.file, el.photo]) {
+    input.addEventListener('change', () => {
+      const picked = Array.from(input.files || []);
+      input.value = '';
+      enqueueFiles(picked);
+    });
+  }
+  el.url.addEventListener('input', updateSendBtn);
   el.text.addEventListener('input', updateSendBtn);
+  el.url.addEventListener('keydown', (e) => {
+    if (e.key === 'Enter') { e.preventDefault(); sendText(); }
+    if (e.key === 'Escape') closeCompose();
+  });
   el.text.addEventListener('keydown', (e) => {
     if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) {
       e.preventDefault();
@@ -1371,6 +1735,10 @@ function init() {
     }
   });
   el.send.addEventListener('click', sendText);
+  el.cancel.addEventListener('click', () => {
+    composeField().value = '';
+    closeCompose();
+  });
   el.clear.addEventListener('click', () => {
     S.queue = S.queue.filter((i) => i.state === 'wait' || i.state === 'send');
     renderSends();
@@ -1402,7 +1770,7 @@ function init() {
   el.reader.addEventListener('cancel', (e) => leaveReader(e));
   window.addEventListener('hashchange', syncReader);
 
-  // Glisser un fichier n'importe où sur la fenêtre : la zone s'allume, le navigateur n'ouvre rien.
+  // Glisser un fichier n'importe où sur la fenêtre : tout l'écran devient la zone de dépôt.
   let dragTimer = 0;
   const hasFiles = (e) => !!e.dataTransfer && Array.from(e.dataTransfer.types || []).includes('Files');
   window.addEventListener('dragenter', (e) => { if (hasFiles(e)) e.preventDefault(); });
@@ -1422,6 +1790,23 @@ function init() {
     if (files && files.length) enqueueFiles(files);
   });
 
+  // Coller hors d'un champ : un fichier ou une image part tout de suite ; une adresse ou
+  // un texte ouvre le bon champ, rempli, et attend « Mémoriser ».
+  document.addEventListener('paste', (e) => {
+    if (inField(e.target) || el.reader.open || !e.clipboardData) return;
+    const files = e.clipboardData.files;
+    if (files && files.length) {
+      e.preventDefault();
+      enqueueFiles(files);
+      return;
+    }
+    const txt = (e.clipboardData.getData('text') || '').trim();
+    if (!txt) return;
+    e.preventDefault();
+    openCompose(asUrl(txt) ? 'url' : 'text', txt);
+    updateSendBtn();
+  });
+
   document.addEventListener('keydown', (e) => {
     if (e.key === 'Escape' && S.confirmId) {
       const id = S.confirmId;
@@ -1429,6 +1814,11 @@ function init() {
       S.focusId = id;
       S.focusRole = 'retirer';
       renderList();
+    }
+    // « / » place le curseur dans la recherche, comme sur la plupart des sites.
+    if (e.key === '/' && !inField(e.target) && !el.reader.open && !e.metaKey && !e.ctrlKey) {
+      e.preventDefault();
+      el.q.focus();
     }
   });
   document.addEventListener('visibilitychange', () => {
@@ -1444,6 +1834,7 @@ function init() {
   renderList();
   renderChrome();
   loadList();
+  loadHealth();
   updateFindBtn();
   syncClear();
   syncReader();

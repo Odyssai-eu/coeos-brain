@@ -125,13 +125,14 @@ class HomePageStaticTest(unittest.TestCase):
         self.assertIn("call('DELETE', '/note?path=' + encodeURIComponent(note.path))", self.html)
 
     def test_lien_vers_le_lecteur_de_cd_cache_par_defaut(self):
-        self.assertIn('<a id="cd" class="ghostlink" href="/cd" hidden>Lecteur de CD</a>', self.html)
+        self.assertIn('<a id="cd" class="key" href="/cd" hidden>', self.html)
+        self.assertIn('<span class="lbl">Lecteur de CD</span></a>', self.html)
         self.assertIn("fetch('/cd', {redirect: 'manual'})", self.html)
         self.assertIn("el.cd.hidden = r.type !== 'opaqueredirect';", self.html)
 
     def test_lien_permanent_vers_le_wiki(self):
-        self.assertIn('<a id="wiki" class="ghostlink" href="#note=knowledge%2Findex.md">Wiki</a>',
-                      self.html)
+        self.assertIn('<a id="wiki" class="key" href="#note=knowledge%2Findex.md">', self.html)
+        self.assertIn('<span class="lbl">Wiki</span></a>', self.html)
         self.assertIn("const WIKI_INDEX = 'knowledge/index.md';", self.html)
         self.assertIn("Le wiki est encore vide", self.html)
         self.assertIn("res.status === 404 && path === WIKI_INDEX", self.html)
@@ -141,6 +142,24 @@ class HomePageStaticTest(unittest.TestCase):
                     "Enregistrer ou annuler la modification avant de fermer.",
                     "'msg dim'", "'msg ko'"):
             self.assertIn(msg, self.html, msg)
+
+
+    def test_facade_etat_et_touches(self):
+        # La fenêtre d'état lit /health (public) ; les quatre touches d'ajout sont visibles.
+        self.assertIn("call('GET', '/health')", self.html)
+        for ident in ('id="state-title"', 'id="k-file"', 'id="k-photo"', 'id="k-url"', 'id="k-text"',
+                      'id="c-done"', 'id="c-run"', 'id="c-fail"'):
+            self.assertIn(ident, self.html, ident)
+        for libelle in ('Fichier', 'Photo', 'Page web', 'Texte', 'Tout va bien'):
+            self.assertIn(libelle, self.html, libelle)
+
+    def test_photo_en_formats_acceptes(self):
+        # Un iPhone convertit en JPEG quand le HEIC n'est pas demandé.
+        self.assertIn('accept="image/jpeg,image/png,image/webp"', self.html)
+
+    def test_theme_clair_et_sombre(self):
+        self.assertIn("prefers-color-scheme: light", self.html)
+        self.assertIn("prefers-reduced-motion: reduce", self.html)
 
 
 if __name__ == "__main__":
