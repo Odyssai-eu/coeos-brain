@@ -513,8 +513,8 @@ async function route() {
 function showHome() {
   if (S.error) { show([state('Le wiki est injoignable', S.error)]); return; }
   const last = recent(1)[0];
-  const month = new Date().toISOString().slice(0, 7);
-  const thisMonth = S.pages.filter((p) => p.updated.startsWith(month)).length;
+  const since = new Date(Date.now() - 30 * 86400000).toISOString().slice(0, 10);
+  const lately = S.pages.filter((p) => p.updated && p.updated >= since).length;
   const hero = h('section', {class: 'hero'},
     h('span', {class: 'eyebrow', text: '// Base de connaissances'}),
     h('h1', {class: 'display', text: THEME === 'tetraox' ? 'Le wiki' : 'Le wiki de la mémoire'}),
@@ -523,7 +523,7 @@ function showHome() {
       : 'Le wiki est encore vide : la box l’écrit à partir du journal, une fois la journée finie.'}),
     S.pages.length ? h('div', {class: 'stats'},
       h('div', {class: 'stat'}, h('b', {text: S.pages.length}), h('span', {text: 'pages'})),
-      h('div', {class: 'stat'}, h('b', {text: thisMonth}), h('span', {text: 'mises à jour ce mois'})),
+      h('div', {class: 'stat'}, h('b', {text: lately}), h('span', {text: 'mises à jour sur 30 jours'})),
       h('div', {class: 'stat'}, h('b', {text: last ? frDate(last.updated) : '?'}), h('span', {text: 'dernière mise à jour'}))) : null);
   if (!S.pages.length) { show([hero]); return; }
   const cards = h('section', {class: 'section'},
