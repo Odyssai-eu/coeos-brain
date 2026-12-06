@@ -10,3 +10,6 @@ __pycache__/
 .update.log
 runtime/*
 !runtime/.gitkeep
+
+# reprise d une memoire existante (scripts/import-memory.sh), dossier de passage
+import/

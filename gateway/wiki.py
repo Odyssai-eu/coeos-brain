@@ -238,6 +238,11 @@ def due(today: str, compiled: set[str]) -> list[dict]:
     return found
 
 
+def wiki_sha(day: str, entry_ids: list[str]) -> str:
+    """Empreinte d une ligne wiki : un jour et ses entrees."""
+    return hashlib.sha256(("wiki:" + day + ":" + ",".join(entry_ids)).encode("utf-8")).hexdigest()
+
+
 def enqueue_due() -> int:
     """Ajoute une ligne wiki par jour termine ayant des entrees non compilees.
     Rend le nombre de lignes reellement creees."""
@@ -248,7 +253,7 @@ def enqueue_due() -> int:
     created = 0
     for item in due(today, compiled):
         day, name, entry_ids = item["day"], item["name"], item["entries"]
-        sha = hashlib.sha256(("wiki:" + day + ":" + ",".join(entry_ids)).encode("utf-8")).hexdigest()
+        sha = wiki_sha(day, entry_ids)
         _, made = db.enqueue(config.DEFAULT_SPACE, "wiki", f"daily/{name}", f"Wiki du {day}",
                              sha, None, {"day": day, "entries": entry_ids})
         if made:

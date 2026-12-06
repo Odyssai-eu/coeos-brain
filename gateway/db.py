@@ -340,6 +340,24 @@ def wiki_entries() -> set[str]:
     return empreintes
 
 
+def record_compiled(space: str, sha256: str, origin: str, title: str, meta: dict) -> bool:
+    """Ligne wiki creee deja close : les entrees d un journal importe, compilees
+    ailleurs. Le meme sha256 que wiki.enqueue_due : jamais remises en file.
+    Rend False si la ligne existait deja."""
+    with pool().connection() as conn:
+        sp = conn.execute("SELECT id FROM spaces WHERE slug = %s", (space,)).fetchone()
+        if sp is None:
+            raise KeyError(space)
+        inserted = conn.execute(
+            """INSERT INTO documents (space_id, sha256, kind, origin, title, status, meta)
+               VALUES (%s, %s, 'wiki', %s, %s, 'done', %s)
+               ON CONFLICT (space_id, sha256) DO NOTHING
+               RETURNING id""",
+            (sp["id"], sha256, origin, title, Jsonb(meta)),
+        ).fetchone()
+        return inserted is not None
+
+
 def finish_wiki(doc_id: str, result: dict) -> None:
     """Clot une compilation du wiki : le bilan (crees, completes, refus) rejoint la ligne."""
     uid = _uid_or_raise(doc_id)
