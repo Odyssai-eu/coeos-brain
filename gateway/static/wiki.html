@@ -1006,13 +1006,24 @@ async function keepItem(item, button) {
   const res = await call('/actu/' + encodeURIComponent(item.id) + '/keep', 'POST');
   if (res.status === 200) { item.kept = true; button.className = 'btn'; button.textContent = 'Dans la mémoire'; return; }
   button.disabled = false;
-  button.textContent = 'Garder dans la mémoire';
+  button.textContent = 'Garder';
   button.after(h('span', {class: 'actu-note', text: failText(res)}));
+}
+async function dropItem(item, button) {
+  button.disabled = true;
+  const res = await call('/actu/' + encodeURIComponent(item.id) + '/dismiss', 'POST');
+  if (res.status !== 200) { button.disabled = false; button.after(h('span', {class: 'actu-note', text: failText(res)})); return; }
+  S.actu.items = S.actu.items.filter((i) => i.id !== item.id);
+  const li = button.closest('li'), ul = li && li.parentElement;
+  if (li) li.remove();
+  if (ul && !ul.children.length && ul.parentElement) ul.parentElement.remove();
 }
 function newsItem(item, compact) {
   const keep = h('button', {type: 'button', class: item.kept ? 'btn' : 'btn solid', disabled: item.kept || null,
-    text: item.kept ? 'Dans la mémoire' : 'Garder dans la mémoire'});
+    text: item.kept ? 'Dans la mémoire' : 'Garder'});
   keep.addEventListener('click', () => keepItem(item, keep));
+  const drop = h('button', {type: 'button', class: 'btn', text: 'Effacer', 'aria-label': 'Effacer cet article de la liste'});
+  drop.addEventListener('click', () => dropItem(item, drop));
   const text = item.summary || item.excerpt;
   return h('li', {},
     h('span', {class: 'k', text: item.source + ' · ' + (compact ? actuDay(item.published_at) + ', ' : '') + actuTime(item.published_at)}),
@@ -1021,7 +1032,7 @@ function newsItem(item, compact) {
     text ? h('p', {class: 's', text: compact ? cut(text, 220) : text}) : null,
     item.waiting ? h('p', {class: 's wait', text: 'Résumé en cours de rédaction…'}) : null,
     compact ? null : h('div', {class: 'acts'},
-      h('a', {class: 'btn', href: item.url, target: '_blank', rel: 'noopener noreferrer', text: 'Lire l’article'}), keep));
+      keep, drop, h('a', {class: 'btn', href: item.url, target: '_blank', rel: 'noopener noreferrer', text: 'Lire l’article'})));
 }
 function actuTeaser() {
   const A = S.actu;
@@ -1049,7 +1060,15 @@ async function showActu(seq) {
     refresh.disabled = true; refresh.textContent = 'Relevé demandé…';
     const res = await call('/actu/refresh', 'POST');
     if (res.status !== 202) { refresh.disabled = false; refresh.textContent = 'Relever maintenant'; refresh.after(h('span', {class: 'actu-note', text: failText(res)})); return; }
-    setTimeout(() => { if (S.route && S.route.name === 'actu') route(); }, 20000);
+    refresh.textContent = 'Relevé en cours…';
+    // La page se redessine quand le relevé est fini (résumés compris), 10 minutes au plus.
+    const before = A.last_run, seqNow = S.seq;
+    for (let i = 0; i < 120; i++) {
+      await new Promise((r) => setTimeout(r, 5000));
+      if (S.seq !== seqNow) return;
+      const now = await call('/actu');
+      if (now.status === 200 && !now.data.running && now.data.last_run !== before) { showActu(seqNow); return; }
+    }
   });
   const chip = (label, value, count) => {
     const b = h('button', {type: 'button', class: 'chip-btn', 'aria-pressed': String(S.actuSource === value)}, label,
@@ -1061,8 +1080,8 @@ async function showActu(seq) {
     THEME === 'coeos' ? h('h1', {class: 'display'}, 'Les actus ', h('em', {text: 'de la semaine.'}))
       : h('h1', {class: 'display', text: 'Les actus de la semaine'}),
     h('p', {text: plural(A.items.length, 'article', 'articles') + ' de ' + plural(A.feeds, 'source', 'sources')
-      + ', gardés ' + A.keep_days + ' jours. Ce qui vaut d’être gardé part dans la mémoire, puis dans le wiki.'
-      + (A.last_run ? ' Dernier relevé à ' + actuTime(A.last_run) + '.' : '')}));
+      + ', gardés ' + A.keep_days + ' jours. Relevés à midi et à minuit ; « Garder » envoie l’article dans la mémoire, puis dans le wiki.'
+      + (A.last_run ? ' Dernier relevé : ' + actuDay(A.last_run).toLowerCase() + ' à ' + actuTime(A.last_run) + '.' : '')}));
   const tools = h('div', {class: 'actu-tools'},
     sources.size > 1 ? [chip('Toutes', '', null), ...Array.from(sources.entries()).sort().map(([src, c]) => chip(src, src, c))] : null,
     refresh);
@@ -1070,7 +1089,7 @@ async function showActu(seq) {
   const note = errs.length ? h('p', {class: 'actu-note', text: (errs.length === 1 ? 'Une source ne répond pas : ' : errs.length + ' sources ne répondent pas : ')
     + errs.map(([u, e]) => u + ' (' + e + ')').join(' ; ')}) : null;
   if (!list.length) {
-    show([head, tools, note, state('Rien pour l’instant', A.last_run ? 'Aucun article de moins de ' + A.keep_days + ' jours dans ces sources.' : 'Le premier relevé est en cours : revenir dans quelques minutes.')]);
+    show([head, tools, note, state('Rien pour l’instant', A.last_run ? 'Aucun article du jour dans ces sources pour l’instant.' : 'Le premier relevé est en cours : revenir dans quelques minutes.')]);
     return;
   }
   const days = new Map();

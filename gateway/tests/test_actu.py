@@ -130,6 +130,26 @@ class AddItemsTests(unittest.TestCase):
         self.assertIn("https://ex.fr/futur", urls)
 
 
+class SlotTests(unittest.TestCase):
+    def test_midi_et_minuit(self):
+        tz = timezone(timedelta(hours=1))
+        self.assertEqual(actu.slot(datetime(2026, 12, 7, 0, 5, tzinfo=tz)), datetime(2026, 12, 7, 0, 0, tzinfo=tz))
+        self.assertEqual(actu.slot(datetime(2026, 12, 7, 11, 59, tzinfo=tz)).hour, 0)
+        self.assertEqual(actu.slot(datetime(2026, 12, 7, 12, 0, tzinfo=tz)).hour, 12)
+        self.assertEqual(actu.slot(datetime(2026, 12, 7, 23, 59, tzinfo=tz)).hour, 12)
+
+    def test_seulement_les_dernieres_24_heures(self):
+        now = datetime(2026, 12, 7, 12, tzinfo=timezone.utc)
+        entries = [{"url": "https://ex.fr/hier-soir", "title": "a", "excerpt": "", "published": now - timedelta(hours=20)},
+                   {"url": "https://ex.fr/avant-hier", "title": "b", "excerpt": "", "published": now - timedelta(hours=30)}]
+        conn = mock.MagicMock()
+        conn.execute.return_value.rowcount = 1
+        pool = mock.MagicMock()
+        pool.connection.return_value.__enter__.return_value = conn
+        with mock.patch.object(actu.db, "pool", return_value=pool):
+            self.assertEqual(actu.add_items("f", "s", entries, now), 1)
+
+
 class RouteTests(unittest.TestCase):
     def client(self):
         app = FastAPI()
@@ -142,6 +162,11 @@ class RouteTests(unittest.TestCase):
                 "published_at": datetime(2026, 12, 6, tzinfo=timezone.utc), "kept_doc": None}
         base.update(kw)
         return base
+
+    def setUp(self):
+        patcher = mock.patch.object(actu, "last_run", return_value=(None, {}))
+        patcher.start()
+        self.addCleanup(patcher.stop)
 
     def test_eteint_sans_article(self):
         with mock.patch.object(actu, "settings", return_value={"enabled": False, "feeds": ["f"],
@@ -172,6 +197,16 @@ class RouteTests(unittest.TestCase):
         self.assertEqual(r.status_code, 200)
         depose.assert_awaited_once_with("https://ex.fr/a", "Traduit", config.DEFAULT_SPACE)
         marque.assert_called_once()
+
+    def test_effacer(self):
+        with mock.patch.object(actu, "dismiss", return_value=True) as efface, \
+             mock.patch.object(config, "get", lambda k, d="": d):
+            r = self.client().post("/actu/abc/dismiss", headers={"host": "memory.local"})
+        self.assertEqual(r.status_code, 200)
+        efface.assert_called_once_with("abc")
+        with mock.patch.object(actu, "dismiss", return_value=False), \
+             mock.patch.object(config, "get", lambda k, d="": d):
+            self.assertEqual(self.client().post("/actu/abc/dismiss", headers={"host": "memory.local"}).status_code, 404)
 
     def test_garder_inconnu(self):
         with mock.patch.object(actu, "get_item", return_value=None), \

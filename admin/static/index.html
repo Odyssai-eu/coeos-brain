@@ -857,7 +857,7 @@ function renderActu() {
   paint(box, [
     h('div', {class: 'row'},
       h('div', {class: 'grow'}, h('h2', {text: 'Actualités', style: 'margin:0'}),
-        h('p', {class: 'help', text: 'Les derniers articles de vos sources, résumés en français, gardés 7 jours.'})),
+        h('p', {class: 'help', text: 'Les nouvelles du jour de vos sources, relevées à midi et à minuit, résumées en français, gardées 7 jours.'})),
       h('div', {class: 'end'},
         h('span', {class: 'pill ' + (X.enabled ? 'up' : 'idle'), text: X.enabled ? 'allumées' : 'éteintes'}),
         btn(X.enabled ? 'Éteindre' : 'Allumer', 'ghost small', () => { X.enabled = !X.enabled; renderActu(); }))),
@@ -871,7 +871,7 @@ function renderActu() {
         h('input', {id: 'actu_m', list: 'dl_actu', value: X.model, autocomplete: 'off', spellcheck: 'false',
                     on: {input: (e) => { X.model = e.target.value; }}}),
         h('datalist', {id: 'dl_actu'}))) : null),
-    h('p', {class: 'help', text: 'Chaque article est résumé une fois. Avec un fournisseur payant, chaque résumé est facturé : au plus 20 articles par source et par heure.'}),
+    h('p', {class: 'help', text: 'Chaque article est résumé une fois. Avec un fournisseur payant, chaque résumé est facturé : au plus 20 articles par source et par relevé.'}),
     h('div', {class: 'btns'}, btn(A.actuBusy ? 'Enregistrement…' : 'Enregistrer', 'act', saveActu, {disabled: A.actuBusy}),
       h('a', {class: 'btn ghost', href: wiki, target: '_blank', rel: 'noopener', text: 'Ouvrir les actualités'})),
     msgEl(A.actuMsg)]);
@@ -893,7 +893,7 @@ async function saveActu() {
     const r = await api('/actu', {method: 'POST', body: {enabled: X.enabled, feeds: String(X.feedsText || '').split('\n'),
                                                         provider: X.provider, model: String(X.model || '').trim()}});
     A.actu = r.actu; A.actu.feedsText = r.actu.feeds.join('\n');
-    A.actuMsg = {ok: true, text: r.actu.enabled ? 'Enregistré. Le premier relevé part dans la minute ; les résumés arrivent ensuite un par un.' : 'Enregistré. Les actualités sont éteintes.'};
+    A.actuMsg = {ok: true, text: r.actu.enabled ? 'Enregistré. Un relevé part dans la minute ; les résumés arrivent ensuite un par un.' : 'Enregistré. Les actualités sont éteintes.'};
   } catch (e) { A.actuMsg = {ok: false, text: 'Non enregistré : ' + e.message}; }
   A.actuBusy = false;
   renderActu();

@@ -4,13 +4,16 @@ Reglages dans runtime/actu.json, ecrit par l administration :
   {"enabled": true, "feeds": ["https://…/rss.xml"], "provider": "<id>", "model": "<nom>"}
 Sans fournisseur ni modele, les resumes passent par le modele de texte de la box.
 
-Toutes les heures (et des que les reglages changent), un fil de fond :
+A midi et a minuit (heure de la box), des que les reglages changent et sur la
+touche « Relever maintenant », un fil de fond :
 1. retire les articles de plus de 7 jours ;
-2. lit chaque flux RSS ou Atom et note les articles nouveaux (20 au plus par flux) ;
+2. lit chaque flux RSS ou Atom et note les articles des dernieres 24 heures
+   (20 au plus par flux) : les nouvelles du jour s ajoutent jour apres jour ;
 3. resume en francais les articles en attente (titre traduit + 3 a 5 phrases).
 
 Un article garde part dans la memoire comme une page web (intake.from_url) :
-il suit alors le chemin de tout depot, journal puis wiki.
+il suit alors le chemin de tout depot, journal puis wiki. Un article efface
+disparait de la liste et n y revient pas.
 """
 from __future__ import annotations
 
@@ -20,7 +23,6 @@ import json
 import logging
 import re
 import threading
-import time
 import uuid
 import xml.etree.ElementTree as ET
 from datetime import datetime, timedelta, timezone
@@ -40,12 +42,13 @@ router = APIRouter()
 
 SETTINGS_NAME = "runtime/actu.json"
 KEEP_DAYS = 7
+FRESH_HOURS = 24              # un releve ne prend que les articles du jour
+SLOTS = (0, 12)               # heures des releves, heure locale de la box
 PER_FEED = 20                 # articles nouveaux retenus par flux et par releve
 PER_RUN = 60                  # resumes au plus par releve, le reste attend le suivant
 MAX_FEEDS = 30
 MAX_ATTEMPTS = 3
-INTERVAL = 3600               # secondes entre deux releves
-TICK = 60                     # le fil regarde les reglages chaque minute
+TICK = 60                     # le fil regarde l heure et les reglages chaque minute
 FEED_MAX_BYTES = 5 * 1024 * 1024
 TEXT_MAX = 12000              # caracteres de l article envoyes au modele
 TITLE_MAX = 300
@@ -68,9 +71,15 @@ _SCHEMA = [
       kept_doc uuid
     )""",
     "CREATE INDEX IF NOT EXISTS actu_items_published ON actu_items (published_at DESC)",
+    "ALTER TABLE actu_items ADD COLUMN IF NOT EXISTS dismissed boolean NOT NULL DEFAULT false",
+    """CREATE TABLE IF NOT EXISTS actu_runs (
+      id int PRIMARY KEY,
+      last_run timestamptz NOT NULL,
+      errors jsonb NOT NULL DEFAULT '{}'
+    )""",
 ]
 
-_STATE = {"last_run": None, "running": False, "errors": {}}
+_STATE = {"running": False}
 _LOCK = threading.Lock()
 _WAKE = threading.Event()
 
@@ -210,8 +219,8 @@ def purge(days: int = KEEP_DAYS) -> int:
 
 
 def add_items(feed: str, source: str, items: list[dict], now: datetime) -> int:
-    """Note les articles nouveaux de moins de 7 jours, les plus recents d abord."""
-    oldest = now - timedelta(days=KEEP_DAYS)
+    """Note les articles nouveaux des dernieres 24 heures, les plus recents d abord."""
+    oldest = now - timedelta(hours=FRESH_HOURS)
     fresh = []
     for item in items:
         when = item["published"] or now
@@ -235,7 +244,7 @@ def add_items(feed: str, source: str, items: list[dict], now: datetime) -> int:
 def pending(limit: int = PER_RUN) -> list[dict]:
     with db.pool().connection() as conn:
         return conn.execute(
-            """SELECT * FROM actu_items WHERE summary IS NULL AND attempts < %s
+            """SELECT * FROM actu_items WHERE summary IS NULL AND attempts < %s AND NOT dismissed
                ORDER BY published_at DESC LIMIT %s""", (MAX_ATTEMPTS, limit)).fetchall()
 
 
@@ -253,7 +262,7 @@ def items(feeds: list[str]) -> list[dict]:
         return conn.execute(
             """SELECT id, url, feed, source, title, title_fr, excerpt, summary, attempts,
                       published_at, kept_doc
-                 FROM actu_items WHERE feed = ANY(%s) ORDER BY published_at DESC""",
+                 FROM actu_items WHERE feed = ANY(%s) AND NOT dismissed ORDER BY published_at DESC""",
             (feeds,)).fetchall()
 
 
@@ -264,6 +273,36 @@ def get_item(item_id: str) -> dict | None:
         return None
     with db.pool().connection() as conn:
         return conn.execute("SELECT * FROM actu_items WHERE id = %s", (uid,)).fetchone()
+
+
+def dismiss(item_id) -> bool:
+    """Efface un article de la liste ; il reste note pour ne pas revenir au releve suivant."""
+    try:
+        uid = str(uuid.UUID(str(item_id)))
+    except (ValueError, TypeError):
+        return False
+    with db.pool().connection() as conn:
+        cur = conn.execute("UPDATE actu_items SET dismissed = true WHERE id = %s", (uid,))
+        return (cur.rowcount or 0) > 0
+
+
+def last_run() -> tuple[datetime | None, dict]:
+    with db.pool().connection() as conn:
+        row = conn.execute("SELECT last_run, errors FROM actu_runs WHERE id = 1").fetchone()
+    return (row["last_run"], row["errors"] or {}) if row else (None, {})
+
+
+def record_run(when: datetime, errors: dict) -> None:
+    with db.pool().connection() as conn:
+        conn.execute("""INSERT INTO actu_runs (id, last_run, errors) VALUES (1, %s, %s)
+                        ON CONFLICT (id) DO UPDATE SET last_run = EXCLUDED.last_run, errors = EXCLUDED.errors""",
+                     (when, json.dumps(errors)))
+
+
+def slot(now: datetime) -> datetime:
+    """Dernier horaire de releve passe (minuit ou midi), a l heure locale de la box."""
+    hour = max(h for h in SLOTS if h <= now.hour)
+    return now.replace(hour=hour, minute=0, second=0, microsecond=0)
 
 
 def mark_kept(item_id, doc_id) -> None:
@@ -351,15 +390,22 @@ def run_once() -> dict:
             report["summarized"] += 1 if summary else 0
     finally:
         with _LOCK:
-            _STATE.update(running=False, last_run=datetime.now(timezone.utc).isoformat(),
-                          errors=report["errors"])
+            _STATE["running"] = False
+        try:
+            record_run(datetime.now(timezone.utc), report["errors"])
+        except Exception:
+            log.exception("actu : releve non enregistre")
     return report
 
 
 def state() -> dict:
     with _LOCK:
-        return {"last_run": _STATE["last_run"], "running": _STATE["running"],
-                "errors": dict(_STATE["errors"])}
+        running = _STATE["running"]
+    try:
+        when, errors = last_run()
+    except Exception:  # table pas encore creee
+        when, errors = None, {}
+    return {"last_run": when.isoformat() if when else None, "running": running, "errors": errors}
 
 
 def wake() -> None:
@@ -372,14 +418,19 @@ def run_forever(stop: threading.Event) -> None:
     except Exception:
         log.exception("actu : table impossible a creer")
         return
-    last_conf: dict | None = None
-    last_run = 0.0
+    last_conf = settings()
     while not stop.is_set():
         conf = settings()
-        due = time.monotonic() - last_run >= INTERVAL or conf != last_conf or _WAKE.is_set()
+        try:
+            done, _errors = last_run()
+        except Exception:
+            done = None
+        now = datetime.now().astimezone()
+        # Midi ou minuit passe depuis le dernier releve (box eteinte a l heure dite comprise).
+        due = done is None or done < slot(now) or conf != last_conf or _WAKE.is_set()
         if conf["enabled"] and conf["feeds"] and due:
             _WAKE.clear()
-            last_conf, last_run = conf, time.monotonic()
+            last_conf = conf
             try:
                 report = run_once()
                 log.info("actu : %d ajout(s), %d resume(s), %d retrait(s)",
@@ -442,6 +493,14 @@ def refresh(request: Request) -> dict:
         raise HTTPException(409, "les actualités sont éteintes (Réglages de la box, Modèles)")
     wake()
     return {"queued": True}
+
+
+@router.post("/actu/{item_id}/dismiss")
+def dismiss_item(item_id: str, request: Request) -> dict:
+    _local_only(request)
+    if not dismiss(item_id):
+        raise HTTPException(404, "article inconnu (plus de 7 jours ?)")
+    return {"dismissed": True}
 
 
 @router.post("/actu/{item_id}/keep")
