@@ -1,7 +1,8 @@
 """Reglages des actualites (runtime/actu.json), lus par la gateway a chaque minute.
 
   {"enabled": bool, "feeds": [adresses de flux RSS ou Atom],
-   "provider": id d un fournisseur des reglages, "model": nom du modele}
+   "provider": id d un fournisseur des reglages, "model": nom du modele,
+   "interests": ce qui interesse le lecteur, en clair ; le modele ecarte le reste}
 
 Fournisseur et modele vides : les resumes passent par le modele de texte de la box.
 """
@@ -16,7 +17,8 @@ import providers
 SETTINGS_NAME = "runtime/actu.json"
 MAX_FEEDS = 30
 URL_MAX = 500
-DEFAULT = {"enabled": False, "feeds": [], "provider": "", "model": ""}
+INTERESTS_MAX = 2000
+DEFAULT = {"enabled": False, "feeds": [], "provider": "", "model": "", "interests": ""}
 
 
 class ActuError(Exception):
@@ -35,6 +37,7 @@ def load(root: Path) -> dict:
     out["feeds"] = [f for f in data.get("feeds") or [] if isinstance(f, str)]
     out["provider"] = str(data.get("provider") or "")
     out["model"] = str(data.get("model") or "")
+    out["interests"] = str(data.get("interests") or "")
     return out
 
 
@@ -76,7 +79,11 @@ def merge(incoming: dict, settings: dict) -> dict:
             raise ActuError("Nommer le modèle des résumés, ou choisir « Modèle de la box ».")
     if len(model) > providers.MODEL_MAX or any(c.isspace() for c in model):
         raise ActuError("Nom de modèle invalide pour les actualités.")
-    return {"enabled": enabled, "feeds": feeds, "provider": provider, "model": model if provider else ""}
+    interests = str(incoming.get("interests") or "").strip()
+    if len(interests) > INTERESTS_MAX:
+        raise ActuError(f"Centres d'intérêt trop longs : {INTERESTS_MAX} caractères au plus.")
+    return {"enabled": enabled, "feeds": feeds, "provider": provider, "model": model if provider else "",
+            "interests": interests}
 
 
 def save(root: Path, data: dict) -> None:

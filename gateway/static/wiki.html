@@ -1081,7 +1081,8 @@ async function showActu(seq) {
       : h('h1', {class: 'display', text: 'Les actus de la semaine'}),
     h('p', {text: plural(A.items.length, 'article', 'articles') + ' de ' + plural(A.feeds, 'source', 'sources')
       + ', gardés ' + A.keep_days + ' jours. Relevés à midi et à minuit ; « Garder » envoie l’article dans la mémoire, puis dans le wiki.'
-      + (A.last_run ? ' Dernier relevé : ' + actuDay(A.last_run).toLowerCase() + ' à ' + actuTime(A.last_run) + '.' : '')}));
+      + (A.last_run ? ' Dernier relevé : ' + actuDay(A.last_run).toLowerCase() + ' à ' + actuTime(A.last_run) + '.' : '')
+      + (A.filtered ? ' ' + plural(A.filtered, 'article écarté', 'articles écartés') + ' par le modèle, sans intérêt ou déjà vus.' : '')}));
   const tools = h('div', {class: 'actu-tools'},
     sources.size > 1 ? [chip('Toutes', '', null), ...Array.from(sources.entries()).sort().map(([src, c]) => chip(src, src, c))] : null,
     refresh);

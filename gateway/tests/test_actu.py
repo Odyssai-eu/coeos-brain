@@ -78,6 +78,26 @@ class AnswerTests(unittest.TestCase):
         self.assertEqual(actu.parse_answer("Titre\n\nRésumé : Les faits.")[1], "Les faits.")
 
 
+class VerdictTests(unittest.TestCase):
+    def test_ecarte_et_doublon(self):
+        self.assertEqual(actu.verdict_of("ÉCARTÉ : levée de fonds sans contenu"), "écarté : levée de fonds sans contenu")
+        self.assertEqual(actu.verdict_of("**ECARTE**: marketing"), "écarté : marketing")
+        self.assertEqual(actu.verdict_of("\nDOUBLON : « Mistral publie Large 3 »"), "doublon : Mistral publie Large 3")
+        self.assertIsNone(actu.verdict_of("Mistral publie Large 3\n\nLe modèle..."))
+
+    def test_resume_ou_verdict(self):
+        item = {"source": "S", "title": "T", "url": "https://ex.fr/a", "excerpt": "x"}
+        with mock.patch.object(actu, "article_text", return_value="texte"), \
+             mock.patch.object(actu.sessions, "ask_llm", return_value="DOUBLON : Autre titre") as ask:
+            self.assertEqual(actu.summarize(item, {}, "IA", ["Autre titre"]), ("doublon : Autre titre", None, None))
+        prompt = ask.call_args.args[0]
+        self.assertIn("IA", prompt)
+        self.assertIn("- Autre titre", prompt)
+        with mock.patch.object(actu, "article_text", return_value="texte"), \
+             mock.patch.object(actu.sessions, "ask_llm", return_value="Titre FR\n\nRésumé."):
+            self.assertEqual(actu.summarize(item, {}), (None, "Titre FR", "Résumé."))
+
+
 class SettingsTests(unittest.TestCase):
     def setUp(self):
         self.dir = tempfile.TemporaryDirectory()
@@ -92,7 +112,8 @@ class SettingsTests(unittest.TestCase):
         (self.root / actu.SETTINGS_NAME).write_text(json.dumps(data), encoding="utf-8")
 
     def test_absent_eteint(self):
-        self.assertEqual(actu.settings(), {"enabled": False, "feeds": [], "provider": "", "model": ""})
+        self.assertEqual(actu.settings(), {"enabled": False, "feeds": [], "provider": "", "model": "",
+                                           "interests": ""})
 
     def test_lu_et_nettoye(self):
         self.write({"enabled": True, "feeds": [" https://a/rss ", "", 3], "provider": "p", "model": "m"})
@@ -179,12 +200,14 @@ class RouteTests(unittest.TestCase):
         rows = [self.row(), self.row(summary=None, attempts=0, title_fr=None)]
         with mock.patch.object(actu, "settings", return_value={"enabled": True, "feeds": ["f"],
                                                                 "provider": "", "model": ""}), \
-             mock.patch.object(actu, "items", return_value=rows):
+             mock.patch.object(actu, "items", return_value=rows), \
+             mock.patch.object(actu, "filtered", return_value=4):
             data = self.client().get("/actu").json()
         self.assertEqual(data["items"][0]["title"], "Traduit")
         self.assertEqual(data["items"][0]["excerpt"], "")
         self.assertTrue(data["items"][1]["waiting"])
         self.assertEqual(data["items"][1]["title"], "Original")
+        self.assertEqual(data["filtered"], 4)
 
     def test_garder_depose_l_adresse(self):
         row = self.row()

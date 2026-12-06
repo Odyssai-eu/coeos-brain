@@ -42,6 +42,11 @@ class MergeTests(unittest.TestCase):
         with self.assertRaises(actu.ActuError):
             actu.merge({"feeds": [], "provider": "coeos-local", "model": "a b"}, SETTINGS)
 
+    def test_centres_d_interet(self):
+        self.assertEqual(actu.merge({"feeds": [], "interests": "  Modèles, MLX  "}, SETTINGS)["interests"], "Modèles, MLX")
+        with self.assertRaises(actu.ActuError):
+            actu.merge({"feeds": [], "interests": "x" * (actu.INTERESTS_MAX + 1)}, SETTINGS)
+
     def test_trop_de_flux(self):
         with self.assertRaises(actu.ActuError):
             actu.merge({"feeds": [f"https://a.fr/{i}" for i in range(actu.MAX_FEEDS + 1)]}, SETTINGS)

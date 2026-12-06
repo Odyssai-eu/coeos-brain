@@ -9,7 +9,9 @@ touche « Relever maintenant », un fil de fond :
 1. retire les articles de plus de 7 jours ;
 2. lit chaque flux RSS ou Atom et note les articles des dernieres 24 heures
    (20 au plus par flux) : les nouvelles du jour s ajoutent jour apres jour ;
-3. resume en francais les articles en attente (titre traduit + 3 a 5 phrases).
+3. fait juger chaque article en attente par le modele, au regard des centres
+   d interet regles et des titres deja publies : sans interet ou deja vu, il
+   est ecarte ; sinon il est resume en francais (titre traduit + 3 a 5 phrases).
 
 Un article garde part dans la memoire comme une page web (intake.from_url) :
 il suit alors le chemin de tout depot, journal puis wiki. Un article efface
@@ -53,6 +55,8 @@ FEED_MAX_BYTES = 5 * 1024 * 1024
 TEXT_MAX = 12000              # caracteres de l article envoyes au modele
 TITLE_MAX = 300
 SUMMARY_MAX = 2000
+INTERESTS_MAX = 2000
+SEEN_MAX = 80                 # titres deja publies montres au modele pour les doublons
 
 _SCHEMA = [
     """CREATE TABLE IF NOT EXISTS actu_items (
@@ -72,6 +76,7 @@ _SCHEMA = [
     )""",
     "CREATE INDEX IF NOT EXISTS actu_items_published ON actu_items (published_at DESC)",
     "ALTER TABLE actu_items ADD COLUMN IF NOT EXISTS dismissed boolean NOT NULL DEFAULT false",
+    "ALTER TABLE actu_items ADD COLUMN IF NOT EXISTS verdict text",
     """CREATE TABLE IF NOT EXISTS actu_runs (
       id int PRIMARY KEY,
       last_run timestamptz NOT NULL,
@@ -99,6 +104,7 @@ def settings() -> dict:
         "feeds": feeds[:MAX_FEEDS],
         "provider": str(data.get("provider") or ""),
         "model": str(data.get("model") or ""),
+        "interests": str(data.get("interests") or "").strip()[:INTERESTS_MAX],
     }
 
 
@@ -248,9 +254,12 @@ def pending(limit: int = PER_RUN) -> list[dict]:
                ORDER BY published_at DESC LIMIT %s""", (MAX_ATTEMPTS, limit)).fetchall()
 
 
-def set_summary(item_id, title_fr: str | None, summary: str | None) -> None:
+def set_summary(item_id, title_fr: str | None, summary: str | None, verdict: str | None = None) -> None:
     with db.pool().connection() as conn:
-        if summary:
+        if verdict:
+            conn.execute("UPDATE actu_items SET dismissed = true, verdict = %s, attempts = attempts + 1 "
+                         "WHERE id = %s", (verdict[:300], item_id))
+        elif summary:
             conn.execute("UPDATE actu_items SET title_fr = %s, summary = %s, attempts = attempts + 1 "
                          "WHERE id = %s", (title_fr, summary, item_id))
         else:
@@ -264,6 +273,24 @@ def items(feeds: list[str]) -> list[dict]:
                       published_at, kept_doc
                  FROM actu_items WHERE feed = ANY(%s) AND NOT dismissed ORDER BY published_at DESC""",
             (feeds,)).fetchall()
+
+
+def seen_titles(limit: int = SEEN_MAX) -> list[str]:
+    """Titres des articles deja publies, pour que le modele reconnaisse une nouvelle deja vue."""
+    with db.pool().connection() as conn:
+        rows = conn.execute(
+            """SELECT coalesce(title_fr, title) AS t FROM actu_items
+                WHERE summary IS NOT NULL AND NOT dismissed ORDER BY published_at DESC LIMIT %s""",
+            (limit,)).fetchall()
+    return [r["t"] for r in rows]
+
+
+def filtered(feeds: list[str]) -> int:
+    """Articles ecartes par le modele (sans interet ou deja vus) dans les sources reglees."""
+    with db.pool().connection() as conn:
+        row = conn.execute("SELECT count(*) AS n FROM actu_items WHERE feed = ANY(%s) AND verdict IS NOT NULL",
+                           (feeds,)).fetchone()
+    return int(row["n"]) if row else 0
 
 
 def get_item(item_id: str) -> dict | None:
@@ -311,16 +338,35 @@ def mark_kept(item_id, doc_id) -> None:
 
 
 # ---------------------------------------------------------------- resume
-SYSTEM = ("Tu résumes des articles d'actualité pour un lecteur francophone. "
+SYSTEM = ("Tu tries et résumes des articles d'actualité pour un lecteur francophone exigeant. "
           "Tu restes factuel, sans avis ni formule d'introduction.")
+DEFAULT_INTERESTS = "Toute vraie nouvelle, utile à un lecteur averti."
+_VERDICT = re.compile(r"^\W*(?P<kind>[ÉE]CART[ÉE]|DOUBLON)\W*\s*:?\s*(?P<why>.*)$", re.I)
 
 
-def build_prompt(item: dict, text: str) -> str:
-    return (f"Source : {item['source']}\nTitre : {item['title']}\n\nArticle :\n{text}\n\n"
-            "Réponds en français, exactement sous cette forme :\n"
-            "première ligne : le titre en français (traduit s'il ne l'est pas) ;\n"
-            "puis une ligne vide ;\n"
-            "puis un résumé de 3 à 5 phrases, en un seul paragraphe, sans liste.")
+def build_prompt(item: dict, text: str, interests: str = "", seen: list[str] | None = None) -> str:
+    seen_block = "\n".join("- " + t for t in (seen or [])) or "(aucun)"
+    return (f"Centres d'intérêt du lecteur :\n{interests or DEFAULT_INTERESTS}\n\n"
+            f"Titres déjà publiés cette semaine :\n{seen_block}\n\n"
+            f"Source : {item['source']}\nTitre : {item['title']}\n\nArticle :\n{text}\n\n"
+            "Réponds en français, exactement sous l'une de ces trois formes :\n"
+            "1. si l'article n'entre pas dans les centres d'intérêt, ou n'apporte rien de concret "
+            "(publicité, opinion vague, simple teasing) : une seule ligne « ÉCARTÉ : raison en quelques mots » ;\n"
+            "2. s'il raconte la même nouvelle qu'un titre déjà publié : une seule ligne "
+            "« DOUBLON : le titre déjà publié » ;\n"
+            "3. sinon : première ligne le titre en français (traduit s'il ne l'est pas), "
+            "puis une ligne vide, puis un résumé de 3 à 5 phrases en un seul paragraphe, sans liste.")
+
+
+def verdict_of(answer: str) -> str | None:
+    """« écarté : … » ou « doublon : … » si le modele ecarte l article, sinon None."""
+    first = next((l.strip() for l in (answer or "").splitlines() if l.strip()), "")
+    m = _VERDICT.match(first)
+    if not m:
+        return None
+    kind = "doublon" if m.group("kind").upper().startswith("D") else "écarté"
+    why = m.group("why").strip(" *«»\"")
+    return kind + (" : " + why if why else "")
 
 
 def parse_answer(answer: str) -> tuple[str | None, str | None]:
@@ -352,17 +398,22 @@ def article_text(item: dict) -> str:
     return (item.get("excerpt") or item["title"])[:TEXT_MAX]
 
 
-def summarize(item: dict, model: dict) -> tuple[str | None, str | None]:
-    answer = sessions.ask_llm(build_prompt(item, article_text(item)), system=SYSTEM,
+def summarize(item: dict, model: dict, interests: str = "",
+              seen: list[str] | None = None) -> tuple[str | None, str | None, str | None]:
+    """(verdict, titre en francais, resume) : un verdict seul quand l article est ecarte."""
+    answer = sessions.ask_llm(build_prompt(item, article_text(item), interests, seen), system=SYSTEM,
                               max_tokens=1200, label="actualités", target=model)
-    return parse_answer(answer)
+    verdict = verdict_of(answer)
+    if verdict:
+        return verdict, None, None
+    return (None, *parse_answer(answer))
 
 
 # ---------------------------------------------------------------- releve
 def run_once() -> dict:
     """Un releve complet ; rend le compte rendu (ajouts, resumes, erreurs par flux)."""
     conf = settings()
-    report = {"added": 0, "summarized": 0, "removed": 0, "errors": {}}
+    report = {"added": 0, "summarized": 0, "filtered": 0, "removed": 0, "errors": {}}
     if not conf["enabled"]:
         return report
     with _LOCK:
@@ -382,12 +433,13 @@ def run_once() -> dict:
             if settings() != conf:
                 break  # reglages changes : le prochain releve reprend avec les nouveaux
             try:
-                title_fr, summary = summarize(item, model)
+                verdict, title_fr, summary = summarize(item, model, conf["interests"], seen_titles())
             except Exception as exc:
                 log.warning("actu : resume de %s : %s", item["url"], exc)
-                title_fr, summary = None, None
-            set_summary(item["id"], title_fr, summary)
+                verdict, title_fr, summary = None, None, None
+            set_summary(item["id"], title_fr, summary, verdict)
             report["summarized"] += 1 if summary else 0
+            report["filtered"] += 1 if verdict else 0
     finally:
         with _LOCK:
             _STATE["running"] = False
@@ -433,8 +485,8 @@ def run_forever(stop: threading.Event) -> None:
             last_conf = conf
             try:
                 report = run_once()
-                log.info("actu : %d ajout(s), %d resume(s), %d retrait(s)",
-                         report["added"], report["summarized"], report["removed"])
+                log.info("actu : %d ajout(s), %d resume(s), %d ecarte(s), %d retrait(s)",
+                         report["added"], report["summarized"], report["filtered"], report["removed"])
             except Exception:
                 log.exception("actu : releve interrompu")
         elif not conf["enabled"]:
@@ -477,12 +529,15 @@ def get_actu() -> dict:
     """Les actualites des 7 derniers jours, des sources reglees, les plus recentes d abord."""
     conf = settings()
     rows: list[dict] = []
+    skipped = 0
     if conf["enabled"] and conf["feeds"]:
         try:
             rows = items(conf["feeds"])
+            skipped = filtered(conf["feeds"])
         except Exception:  # table pas encore creee : premier demarrage
             rows = []
     return {"enabled": conf["enabled"], "feeds": len(conf["feeds"]), "keep_days": KEEP_DAYS,
+            "filtered": skipped,
             **state(), "items": [_public(r) for r in rows]}
 
 

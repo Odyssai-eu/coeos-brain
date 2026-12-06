@@ -865,6 +865,10 @@ function renderActu() {
       h('textarea', {id: 'actu_f', rows: 6, spellcheck: 'false', autocomplete: 'off', placeholder: 'https://exemple.fr/rss.xml',
                      on: {input: (e) => { X.feedsText = e.target.value; }}}, X.feedsText),
       'L’adresse du flux, pas celle du site : elle finit souvent par /rss, /feed ou .xml.'),
+    h('div', {style: 'margin-top:12px'}, field('actu_i', 'Ce qui vous intéresse',
+      h('textarea', {id: 'actu_i', rows: 4, autocomplete: 'off', style: 'font-family:inherit;font-size:15px', placeholder: 'Par exemple : nouveaux modèles, techniques d’inférence, outils pour développeurs…',
+                     on: {input: (e) => { X.interests = e.target.value; }}}, X.interests || ''),
+      'Le modèle écarte les articles hors de ces sujets et ceux qui racontent une nouvelle déjà publiée. Vide : il garde toute vraie nouvelle.')),
     h('div', {class: 'grid2', style: 'margin-top:12px'},
       field('actu_p', 'Fournisseur des résumés', sel),
       X.provider ? field('actu_m', 'Modèle', h('div', {},
@@ -891,7 +895,8 @@ async function saveActu() {
   A.actuBusy = true; A.actuMsg = null; renderActu();
   try {
     const r = await api('/actu', {method: 'POST', body: {enabled: X.enabled, feeds: String(X.feedsText || '').split('\n'),
-                                                        provider: X.provider, model: String(X.model || '').trim()}});
+                                                        provider: X.provider, model: String(X.model || '').trim(),
+                                                        interests: String(X.interests || '')}});
     A.actu = r.actu; A.actu.feedsText = r.actu.feeds.join('\n');
     A.actuMsg = {ok: true, text: r.actu.enabled ? 'Enregistré. Un relevé part dans la minute ; les résumés arrivent ensuite un par un.' : 'Enregistré. Les actualités sont éteintes.'};
   } catch (e) { A.actuMsg = {ok: false, text: 'Non enregistré : ' + e.message}; }
