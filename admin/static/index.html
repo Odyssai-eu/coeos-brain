@@ -236,6 +236,7 @@ a.pin { cursor:grab; }
 'use strict';
 const $ = (s) => document.querySelector(s);
 const HOST = location.hostname;
+const LOADED = Date.now();   // une mise à jour finie avant ce moment est déjà dans cette page
 
 // Noms parlants des services de la box ; un service absent de la liste garde son nom.
 const NAMES = {
@@ -443,7 +444,7 @@ function renderUpdBar() {
       u.message ? h('div', {class: 'sub', text: u.message}) : null,
       h('div', {class: 'sub', text: 'Détail : ' + detail.slice(0, 180)})),
       btn('Fermer', 'ghost small', () => { updMark(); renderUpdBar(); })];
-  } else if (u.state === 'done' && !updSeen()) {
+  } else if (u.state === 'done' && !updSeen() && !(Date.parse(u.finished_at) < LOADED)) {
     cls = 'ok';
     nodes = [h('div', {class: 'grow'}, h('div', {class: 'head', text: u.message || 'Mise à jour installée.'}),
       h('div', {class: 'sub', text: 'Recharger la page pour afficher la nouvelle version des réglages.'})),
