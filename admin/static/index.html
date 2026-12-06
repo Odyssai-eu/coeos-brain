@@ -397,7 +397,8 @@ function renderEtat() {
                                      : (A.upd.latest ? 'À jour' : '')})),
       h('div', {class: 'tile'}, h('div', {class: 'k', text: 'Copie pour Obsidian'}),
         h('div', {class: 'v', text: vaultTxt}),
-        h('div', {class: 's', text: v ? 'Dernier envoi : ' + fmtDate(v.pushed_at) : 'La page de la mémoire ne répond pas.'}))));
+        h('div', {class: 's', text: !v ? 'La page de la mémoire ne répond pas.'
+          : v.pushed_at ? 'Dernier envoi : ' + fmtDate(v.pushed_at) : 'Rien de neuf à envoyer depuis le démarrage.'}))));
   }
   const svc = s ? h('section', {class: 'plate'}, h('h2', {text: 'Services'}),
     h('ul', {class: 'list'}, s.containers.map((c) => {
