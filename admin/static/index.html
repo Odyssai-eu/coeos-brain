@@ -2,578 +2,991 @@
 <html lang="fr">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Brain — administration</title>
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="color-scheme" content="light dark">
+<title>Réglages de la box</title>
 <style>
-:root { --bg:#0f1216; --card:#171c22; --line:#242c35; --txt:#dde3ea;
-        --dim:#8a94a0; --accent:#4da3ff; --ok:#3fb96f; --ko:#d9534f; }
+/* Même façade que la page de la mémoire : plaques, fenêtre d'état, touches, un accent ambre.
+   Rayons : 14 px les plaques, 10 px touches et champs, pilule les états. */
+:root {
+  color-scheme: light dark;
+  --bg:#0d0e10; --plate:#16181b; --window:#0a0b0d; --key:#202328; --key-down:#181a1e;
+  --line:#2b2f35; --line-2:#3a3f46; --txt:#e8eaed; --dim:#9aa1aa; --faint:#737a83;
+  --accent:#f0a63a; --accent-down:#d9942f; --accent-txt:#f3b55a; --ink:#1c1200;
+  --accent-soft:rgba(240,166,58,.14); --ok:#7bd88f; --ok-soft:rgba(123,216,143,.13);
+  --ko:#ff8571; --ko-soft:rgba(255,133,113,.13); --field:#0f1113;
+  --shadow:0 1px 0 rgba(255,255,255,.035) inset, 0 18px 40px -24px rgba(0,0,0,.7);
+  --sans:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,"Helvetica Neue",sans-serif;
+  --mono:ui-monospace,"SF Mono",Menlo,Consolas,monospace;
+  --ease:cubic-bezier(.16,1,.3,1);
+}
+@media (prefers-color-scheme: light) {
+  :root {
+    --bg:#eceef1; --plate:#ffffff; --window:#f5f6f8; --key:#f3f4f6; --key-down:#e6e8eb;
+    --line:#dcdfe4; --line-2:#c7ccd2; --txt:#15171a; --dim:#535a63; --faint:#6f7780;
+    --accent-txt:#8d5208; --accent-soft:rgba(240,166,58,.2); --ok:#1b7a42;
+    --ok-soft:rgba(27,122,66,.1); --ko:#b3341b; --ko-soft:rgba(179,52,27,.09); --field:#ffffff;
+    --shadow:0 1px 2px rgba(21,23,26,.05), 0 14px 34px -22px rgba(21,23,26,.35);
+  }
+}
 * { box-sizing:border-box; }
-body { margin:0; background:var(--bg); color:var(--txt);
-       font:14px/1.5 -apple-system,"Segoe UI",Roboto,sans-serif; }
-header { padding:14px 20px; border-bottom:1px solid var(--line);
-         display:flex; gap:14px; align-items:center; }
-h1 { font-size:16px; margin:0; }
-nav { display:flex; gap:4px; flex-wrap:wrap; }
-nav button { background:none; border:none; color:var(--dim); padding:8px 10px;
-             cursor:pointer; font-size:13px; border-bottom:2px solid transparent; }
-nav button.on { color:var(--txt); border-bottom-color:var(--accent); }
-main { max-width:760px; margin:0 auto; padding:20px; }
-section { display:none; }
-section.on { display:block; }
-.card { background:var(--card); border:1px solid var(--line);
-        border-radius:8px; padding:14px 16px; margin-bottom:14px; }
-.card h2 { font-size:13px; text-transform:uppercase; letter-spacing:.06em;
-           color:var(--dim); margin:0 0 10px; }
-.row { display:flex; gap:10px; align-items:center; padding:6px 0;
-       border-bottom:1px solid var(--line); }
-.row:last-child { border-bottom:none; }
-.row .grow { flex:1; }
+[hidden] { display:none !important; }
+html { -webkit-text-size-adjust:100%; }
+body { margin:0; min-height:100dvh; background:var(--bg); color:var(--txt);
+       font:15px/1.5 var(--sans); -webkit-font-smoothing:antialiased; }
+button, input, select, textarea { font:inherit; color:inherit; }
+button { cursor:pointer; }
+button:disabled { cursor:default; }
+:focus-visible { outline:2px solid var(--accent); outline-offset:2px; }
+a { color:var(--accent-txt); }
+svg.i { width:22px; height:22px; fill:none; stroke:currentColor; stroke-width:1.75;
+        stroke-linecap:round; stroke-linejoin:round; flex:none; }
 .dim { color:var(--dim); }
-input,select { background:#0d1117; border:1px solid var(--line);
-               color:var(--txt); border-radius:6px; padding:7px 9px;
-               font-size:13px; width:100%; }
-button.act { background:var(--accent); color:#06121f; border:none;
-             border-radius:6px; padding:7px 14px; font-size:13px;
-             cursor:pointer; font-weight:600; }
-button.ghost { background:none; border:1px solid var(--line); color:var(--txt);
-               border-radius:6px; padding:6px 12px; cursor:pointer; }
-.pill { font-size:11px; padding:2px 8px; border-radius:99px; }
-.up { background:rgba(63,185,111,.15); color:var(--ok); }
-.down { background:rgba(217,83,79,.15); color:var(--ko); }
-.msg { font-size:12px; margin-top:8px; }
-.msg.ok { color:var(--ok); } .msg.ko { color:var(--ko); }
-#tokenbar { display:flex; gap:8px; padding:10px 20px;
-            border-bottom:1px solid var(--line); align-items:center; }
-.prov { display:grid; grid-template-columns:1fr 1.5fr 1.5fr auto; gap:10px;
-        align-items:end; padding:10px 0; border-bottom:1px solid var(--line); }
-.prov label { display:block; font-size:12px; color:var(--dim); min-width:0; }
-.prov label input { margin-top:4px; }
-@media (max-width:700px) { .prov { grid-template-columns:1fr; } }
-#updbar { display:none; gap:14px; padding:12px 20px; align-items:center;
-          border-bottom:1px solid var(--line); background:var(--card); }
+
+.page { max-width:860px; margin:0 auto;
+        padding:12px max(14px, env(safe-area-inset-right)) 48px max(14px, env(safe-area-inset-left)); }
+.top { display:flex; align-items:center; gap:12px; padding:6px 2px 14px; flex-wrap:wrap; }
+.brand { display:flex; align-items:center; gap:10px; min-width:0; flex:1; }
+.mark { width:30px; height:30px; border-radius:9px; background:var(--accent); color:var(--ink);
+        display:grid; place-items:center; flex:none; }
+.mark svg { width:18px; height:18px; stroke-width:2.2; }
+h1 { font-size:17px; font-weight:650; letter-spacing:-.01em; margin:0; white-space:nowrap; }
+#host { color:var(--faint); font:500 12px/1 var(--mono); overflow:hidden; text-overflow:ellipsis;
+        white-space:nowrap; min-width:0; }
+
+/* Onglets : grandes touches libellées, défilent sur téléphone. */
+.tabs { display:flex; gap:6px; overflow-x:auto; scrollbar-width:none; padding:2px 2px 4px;
+        margin:0 -2px 14px; -webkit-overflow-scrolling:touch; }
+.tabs::-webkit-scrollbar { display:none; }
+.tab { flex:none; display:inline-flex; align-items:center; gap:8px; min-height:44px; padding:0 14px;
+       background:var(--key); border:1px solid var(--line); border-radius:10px; font-size:14px;
+       font-weight:550; color:var(--dim); transition:transform .08s var(--ease), border-color .12s var(--ease); }
+.tab svg { width:18px; height:18px; }
+.tab:active { transform:translateY(1px); }
+.tab[aria-selected="true"] { color:var(--txt); border-color:var(--accent); background:var(--plate); }
+.tab .dot { width:7px; height:7px; border-radius:50%; background:var(--ko); }
+
+.panel { display:grid; gap:14px; animation:rise .3s var(--ease) both; }
+@keyframes rise { from { opacity:0; transform:translateY(8px); } to { opacity:1; transform:none; } }
+.plate { background:var(--plate); border:1px solid var(--line); border-radius:14px;
+         box-shadow:var(--shadow); padding:16px; min-width:0; }
+.plate > h2, .ph h2 { font-size:13px; font-weight:600; color:var(--dim); margin:0 0 12px; }
+.ph { display:flex; align-items:center; justify-content:space-between; gap:10px; margin-bottom:12px; }
+.ph h2 { margin:0; }
+.lead { margin:0 0 12px; color:var(--dim); font-size:14px; }
+.plate > .help, .plate > .btns, .plate > .msg, .plate > .confirm, .plate > .list + * { margin-top:12px; }
+
+/* Fenêtre d'état */
+.window { background:var(--window); border:1px solid var(--line); border-radius:10px; padding:14px; }
+.state { display:flex; gap:12px; align-items:flex-start; }
+.lamp { width:12px; height:12px; border-radius:50%; margin-top:6px; flex:none; background:var(--faint);
+        box-shadow:0 0 0 4px rgba(127,127,127,.12); }
+.lamp.ok { background:var(--ok); box-shadow:0 0 0 4px var(--ok-soft); }
+.lamp.busy { background:var(--accent); box-shadow:0 0 0 4px var(--accent-soft); }
+.lamp.ko { background:var(--ko); box-shadow:0 0 0 4px var(--ko-soft); }
+.state h3 { font-size:18px; font-weight:650; line-height:1.3; margin:0; }
+.state p { color:var(--dim); font-size:13.5px; margin:2px 0 0; overflow-wrap:anywhere; }
+.tiles { display:grid; grid-template-columns:repeat(2, minmax(0,1fr)); gap:8px; margin-top:12px; }
+.tile { border:1px solid var(--line); border-radius:10px; padding:10px 12px; min-width:0; }
+.tile .k { font-size:12.5px; color:var(--dim); }
+.tile .v { font:650 18px/1.3 var(--sans); font-variant-numeric:tabular-nums; margin-top:2px;
+           overflow-wrap:anywhere; }
+.tile .s { font-size:12.5px; color:var(--dim); margin-top:2px; }
+.meter { height:6px; border-radius:3px; background:var(--line); overflow:hidden; margin-top:8px; }
+.meter i { display:block; height:100%; background:var(--accent); border-radius:3px; }
+.meter.full i { background:var(--ko); }
+
+/* Lignes */
+.list { list-style:none; margin:0; padding:0; }
+.row { display:flex; gap:12px; align-items:center; padding:11px 0; border-top:1px solid var(--line); flex-wrap:wrap; }
+.row:first-child { border-top:none; padding-top:2px; }
+.row .grow { flex:1 1 200px; min-width:0; }
+.row .name { font-weight:550; overflow-wrap:anywhere; }
+.row .sub { font-size:12.5px; color:var(--dim); overflow-wrap:anywhere; }
+.row .end { display:flex; gap:8px; align-items:center; flex-wrap:wrap; }
+.join { flex-basis:100%; display:grid; gap:10px; padding:12px; border:1px solid var(--line);
+        border-radius:10px; background:var(--window); }
+.pill { font-size:11.5px; font-weight:600; padding:3px 9px; border-radius:99px; white-space:nowrap; flex:none; }
+.up { background:var(--ok-soft); color:var(--ok); }
+.down { background:var(--ko-soft); color:var(--ko); }
+.idle { background:rgba(127,127,127,.14); color:var(--dim); }
+.busy { background:var(--accent-soft); color:var(--accent-txt); }
+
+/* Champs et boutons */
+.field { display:grid; gap:6px; min-width:0; }
+.field > label, .field > .lbl { font-size:13px; font-weight:550; }
+.help { font-size:12.5px; color:var(--dim); margin:0; }
+input[type=text], input[type=password], input[type=url], input:not([type]), select {
+  width:100%; background:var(--field); border:1px solid var(--line-2); border-radius:10px;
+  padding:10px 12px; font-size:16px; line-height:1.35; min-width:0; min-height:44px; }
+input::placeholder { color:var(--faint); }
+input:focus, select:focus { outline:none; border-color:var(--accent); box-shadow:0 0 0 3px var(--accent-soft); }
+.pw { display:flex; gap:8px; }
+.pw input { flex:1; }
+.btn { border-radius:10px; min-height:44px; padding:0 16px; font-size:14px; font-weight:600;
+       white-space:nowrap; display:inline-flex; align-items:center; justify-content:center; gap:8px;
+       text-decoration:none; transition:transform .08s var(--ease), background .12s var(--ease), border-color .12s var(--ease); }
+.btn:active:not(:disabled) { transform:translateY(1px); }
+.btn:disabled { opacity:.45; }
+.act { background:var(--accent); color:var(--ink); border:1px solid var(--accent); }
+.act:active:not(:disabled) { background:var(--accent-down); }
+.ghost { background:transparent; color:var(--txt); border:1px solid var(--line-2); }
+.ghost:hover:not(:disabled) { border-color:var(--faint); }
+.danger { color:var(--ko); border-color:var(--ko); }
+.small { min-height:36px; padding:0 12px; font-size:13px; font-weight:550; }
+.btns { display:flex; gap:8px; flex-wrap:wrap; align-items:center; }
+.msg { font-size:13px; margin:0; }
+.msg.ok { color:var(--ok); }
+.msg.ko { color:var(--ko); }
+.confirm { display:grid; gap:10px; padding:12px 14px; border:1px solid var(--accent); border-radius:10px;
+           background:var(--accent-soft); }
+.confirm p { margin:0; font-size:14px; }
+.grid2 { display:grid; grid-template-columns:repeat(2, minmax(0,1fr)); gap:12px; }
+.prov { display:grid; gap:12px; padding:14px 0; border-top:1px solid var(--line); }
+.prov:first-of-type { border-top:none; padding-top:0; }
+.role { display:grid; gap:12px; }
+
+/* Bandeau de mise à jour, sous l'en-tête */
+#updbar { display:none; gap:14px; padding:12px 14px; align-items:center; margin-bottom:14px;
+          background:var(--plate); border:1px solid var(--accent); border-radius:14px; box-shadow:var(--shadow); }
 #updbar.on { display:flex; }
+#updbar.ko { border-color:var(--ko); }
+#updbar.ok { border-color:var(--ok); }
 #updbar .grow { flex:1; min-width:0; }
-#updbar .sub { color:var(--dim); font-size:12px; }
+#updbar .head { font-weight:600; }
 #updbar.ko .head { color:var(--ko); }
 #updbar.ok .head { color:var(--ok); }
-#updbar button { white-space:nowrap; }
-button:disabled { opacity:.5; cursor:default; }
-.track { height:2px; margin-top:8px; overflow:hidden; border-radius:2px; }
+#updbar .sub { color:var(--dim); font-size:13px; }
+.track { height:3px; margin-top:10px; overflow:hidden; border-radius:2px; }
 .track div { height:100%; width:35%; background:var(--accent); border-radius:2px;
-             animation:slide 1.6s ease-in-out infinite; }
+             animation:slide 1.6s var(--ease) infinite; }
 @keyframes slide { from { transform:translateX(-100%); } to { transform:translateX(290%); } }
-@media (prefers-reduced-motion: reduce) {
-  .track div { animation:none; width:100%; opacity:.5; }
+
+#tokenbar { display:flex; gap:8px; align-items:center; flex-wrap:wrap; margin-bottom:14px; }
+#tokenbar input { flex:1 1 240px; max-width:420px; }
+
+/* Raccourcis */
+ol.steps { margin:10px 0 0; padding-left:20px; color:var(--dim); font-size:14px; }
+ol.steps li { padding:3px 0; }
+code { font:12.5px ui-monospace,Menlo,Consolas,monospace; color:var(--txt); }
+code.cmd { display:block; margin:6px 0; padding:9px 11px; background:var(--window);
+           border:1px solid var(--line); border-radius:10px; overflow-x:auto; white-space:nowrap; user-select:all; }
+a.pin { cursor:grab; }
+.links { display:grid; grid-template-columns:repeat(auto-fit, minmax(220px, 1fr)); gap:8px; }
+
+@media (max-width:620px) {
+  .page { padding-top:8px; }
+  .plate { padding:14px; }
+  .grid2 { grid-template-columns:minmax(0,1fr); }
+  #updbar { flex-wrap:wrap; }
+  .top .btn span.long { display:none; }
+  /* Les six rubriques restent toutes visibles : trois touches par ligne, l'icône au-dessus. */
+  .tabs { display:grid; grid-template-columns:repeat(3, minmax(0,1fr)); overflow:visible; margin:0 0 14px; padding:0; }
+  .tab { flex-direction:column; justify-content:center; gap:4px; min-height:60px; padding:6px 4px;
+         font-size:13px; position:relative; }
+  .tab .dot { position:absolute; top:8px; right:8px; }
 }
-@media (max-width:560px) { #updbar { flex-wrap:wrap; } }
-a.pin { background:var(--accent); color:#06121f; border-radius:6px; padding:7px 14px;
-        font-size:13px; font-weight:600; text-decoration:none; cursor:grab; white-space:nowrap; }
-ol.steps { margin:10px 0 0; padding-left:20px; color:var(--dim); font-size:13px; }
-ol.steps li { padding:2px 0; }
-code { font:12px ui-monospace,Menlo,Consolas,monospace; color:var(--txt); }
-code.cmd { display:block; margin:6px 0; padding:8px 10px; background:#0d1117;
-           border:1px solid var(--line); border-radius:6px; overflow-x:auto;
-           white-space:nowrap; user-select:all; }
-.pill.idle { background:rgba(138,148,160,.15); color:var(--dim); }
-.links { display:flex; gap:10px; flex-wrap:wrap; }
-.links a { color:var(--accent); text-decoration:none; border:1px solid var(--line);
-           padding:7px 12px; border-radius:6px; }
+@media (prefers-reduced-motion: reduce) {
+  * { transition:none !important; animation:none !important; }
+  .track div { width:100%; opacity:.5; }
+}
 </style>
 </head>
 <body>
-<header>
-  <h1>Brain — <span id="host" class="dim">…</span></h1>
-  <nav id="tabs">
-    <button data-tab="etat" class="on">État</button>
-    <button data-tab="wifi">WiFi</button>
-    <button data-tab="config">Clés &amp; modèles</button>
-    <button data-tab="services">Services</button>
-    <button data-tab="liens">Liens</button>
-  </nav>
+<div class="page">
+<header class="top">
+  <div class="brand">
+    <span class="mark" aria-hidden="true"><svg class="i" viewBox="0 0 24 24"><path d="M4 10a2 2 0 1 0 4 0a2 2 0 0 0 -4 0"/><path d="M6 4v4"/><path d="M6 12v8"/><path d="M10 16a2 2 0 1 0 4 0a2 2 0 0 0 -4 0"/><path d="M12 4v10"/><path d="M12 18v2"/><path d="M16 7a2 2 0 1 0 4 0a2 2 0 0 0 -4 0"/><path d="M18 4v1"/><path d="M18 9v11"/></svg></span>
+    <h1>Réglages de la box</h1>
+    <span id="host"></span>
+  </div>
+  <a id="home" class="btn ghost small">
+    <svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 19a9 9 0 0 1 9 0a9 9 0 0 1 9 0"/><path d="M3 6a9 9 0 0 1 9 0a9 9 0 0 1 9 0"/><path d="M3 6l0 13"/><path d="M12 6l0 13"/><path d="M21 6l0 13"/></svg>
+    <span>Retour <span class="long">à la mémoire</span></span></a>
 </header>
-<div id="tokenbar">
-  <input id="token" type="password" placeholder="token admin (fichier .admin-token du dossier coeos-brain)"
-         style="max-width:420px">
-  <button class="ghost" onclick="saveToken()">Enregistrer</button>
+
+<div id="tokenbar" hidden>
+  <input id="token" type="password" placeholder="Jeton de la box (fichier .admin-token)" aria-label="Jeton de la box" autocomplete="off">
+  <button type="button" class="btn ghost small" id="tokensave">Enregistrer</button>
   <span id="tokenmsg" class="msg"></span>
 </div>
 <div id="updbar" role="status" aria-live="polite"></div>
+
+<nav class="tabs" id="tabs" role="tablist" aria-label="Rubriques">
+  <button type="button" class="tab" role="tab" data-tab="etat"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 12h4l3 8l4 -16l3 8h4"/></svg>État</button>
+  <button type="button" class="tab" role="tab" data-tab="wifi"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 18l.01 0"/><path d="M9.172 15.172a4 4 0 0 1 5.656 0"/><path d="M6.343 12.343a8 8 0 0 1 11.314 0"/><path d="M3.515 9.515c4.686 -4.687 12.284 -4.687 17 0"/></svg>Wifi</button>
+  <button type="button" class="tab" role="tab" data-tab="maj"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 17v2a2 2 0 0 0 2 2h12a2 2 0 0 0 2 -2v-2"/><path d="M7 11l5 5l5 -5"/><path d="M12 4l0 12"/></svg>Mises à jour<span class="dot" id="upddot" hidden></span></button>
+  <button type="button" class="tab" role="tab" data-tab="modeles"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 5m0 1a1 1 0 0 1 1 -1h12a1 1 0 0 1 1 1v12a1 1 0 0 1 -1 1h-12a1 1 0 0 1 -1 -1z"/><path d="M9 9h6v6h-6z"/><path d="M3 10h2"/><path d="M3 14h2"/><path d="M10 3v2"/><path d="M14 3v2"/><path d="M21 10h-2"/><path d="M21 14h-2"/><path d="M14 21v-2"/><path d="M10 21v-2"/></svg>Modèles</button>
+  <button type="button" class="tab" role="tab" data-tab="liens"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 15l6 -6"/><path d="M11 6l.463 -.536a5 5 0 0 1 7.071 7.072l-.534 .464"/><path d="M13 18l-.397 .534a5.068 5.068 0 0 1 -7.127 0a4.972 4.972 0 0 1 0 -7.071l.524 -.463"/></svg>Raccourcis</button>
+  <button type="button" class="tab" role="tab" data-tab="avance"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M20 11a8.1 8.1 0 0 0 -15.5 -2m-.5 -4v4h4"/><path d="M4 13a8.1 8.1 0 0 0 15.5 2m.5 4v-4h-4"/></svg>Services</button>
+</nav>
+
 <main>
-  <section id="etat" class="on"></section>
-  <section id="wifi"></section>
-  <section id="config"></section>
-  <section id="services"></section>
-  <section id="liens"></section>
+  <section class="panel" id="etat" role="tabpanel"></section>
+  <section class="panel" id="wifi" role="tabpanel" hidden></section>
+  <section class="panel" id="maj" role="tabpanel" hidden></section>
+  <section class="panel" id="modeles" role="tabpanel" hidden></section>
+  <section class="panel" id="liens" role="tabpanel" hidden></section>
+  <section class="panel" id="avance" role="tabpanel" hidden></section>
 </main>
+</div>
 <script>
-const $ = s => document.querySelector(s);
-let TOKEN = localStorage.getItem('brain-token') || '';
-$('#token').value = TOKEN;
+(function () {
+'use strict';
+const $ = (s) => document.querySelector(s);
+const HOST = location.hostname;
 
-fetch('/api/ping').then(r => r.json()).then(p => {
-  if (p.auth === 'open'){
-    $('#tokenbar').style.display = 'none';
-    TOKEN = '';
+// Noms parlants des services de la box ; un service absent de la liste garde son nom.
+const NAMES = {
+  'brain-gateway': ['Page de la mémoire', 'gateway'],
+  'brain-lightrag': ['Moteur de recherche', 'LightRAG'],
+  'brain-postgres': ['Base de données', 'postgres'],
+  'brain-forgejo': ['Forge, la copie pour Obsidian', 'forgejo'],
+  'brain-admin': ['Réglages', 'admin'],
+  'brain-embedder': ['Calcul des embeddings', 'embedder'],
+  'brain-cd': ['Lecteur de CD', 'cd'],
+};
+const RESTARTABLE = ['forgejo', 'lightrag', 'admin', 'gateway', 'postgres'];
+
+// Un rôle (extraction, embeddings, OCR) = un fournisseur + un modèle.
+const ROLES = [
+  {id: 'llm', kind: 'chat', title: 'Lecture et recherche',
+   note: 'Modèle de langage qui lit les documents et répond aux recherches (LightRAG).'},
+  {id: 'embedding', kind: 'embedding', title: 'Embeddings',
+   note: "Identité de l'index : changer de fournisseur, de modèle ou de dimension impose de réindexer tous les documents."},
+  {id: 'ocr', kind: 'chat', title: 'Lecture des images et des scans',
+   note: "Modèle capable de lire une image (OCR). Laisser vide pour ne pas lire les images."},
+];
+
+const A = {
+  token: '', tab: 'etat',
+  status: null, statusErr: '',
+  upd: {}, updLost: false, updBusy: false, updConfirm: false, updTimer: null,
+  wifi: null, wifiErr: '', scan: null, scanBusy: false, scanErr: '', hotspot: null,
+  join: null, joinPw: '', joinBusy: false, wifiMsg: null, forget: null, discConfirm: false,
+  hspPw: '', hspBusy: false, hspMsg: null, hspOffConfirm: false,
+  cfg: null, cfgOrig: '', cfgErr: '', cfgMsg: null, cfgConfirm: false, cfgBusy: false, models: {},
+  svcConfirm: null, svcBusy: null, svcMsg: null,
+  pin: null, pinErr: '', pinConfirm: false, pinRenewed: false, pinHint: false,
+};
+
+// Construction : aucun HTML brut, seulement des noeuds et du texte.
+function h(tag, attrs, ...kids) {
+  const node = document.createElement(tag);
+  for (const k of Object.keys(attrs || {})) {
+    const v = attrs[k];
+    if (v === undefined || v === null || v === false) continue;
+    if (k === 'on') for (const ev of Object.keys(v)) node.addEventListener(ev, v[ev]);
+    else if (k === 'text') node.textContent = String(v);
+    else if (k === 'class') node.className = String(v);
+    else if (k === 'value') node.value = String(v);
+    else node.setAttribute(k, v === true ? '' : String(v));
   }
-}).catch(() => {});
-
-function saveToken(){ TOKEN = $('#token').value.trim();
-  localStorage.setItem('brain-token', TOKEN); loadAll();
-  $('#tokenmsg').textContent = TOKEN ? '' : 'token effacé'; }
-
-async function api(path, opts={}){
-  opts.headers = Object.assign({'X-Admin-Token': TOKEN,
-    'Content-Type':'application/json'}, opts.headers||{});
-  const r = await fetch('/api'+path, opts);
-  if (r.status === 401){ $('#tokenmsg').textContent = 'token invalide';
-    $('#tokenmsg').className = 'msg ko'; throw new Error('auth'); }
-  if (!r.ok) throw new Error((await r.json().catch(()=>({}))).detail || r.status);
-  return r.json();
+  for (const c of kids.flat()) {
+    if (c === null || c === undefined || c === false) continue;
+    node.append(c instanceof Node ? c : document.createTextNode(String(c)));
+  }
+  return node;
 }
-function esc(s){ return String(s).replace(/[&<>"]/g,
-  c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c])); }
-function fmtB(n){ return n > 1e9 ? (n/1e9).toFixed(1)+' Go'
-                                : Math.round(n/1e6)+' Mo'; }
-
-/* ---------------- état ---------------- */
-async function loadEtat(){
-  const s = await api('/status');
-  $('#host').textContent = s.brain_host || s.host;
-  const rows = s.containers.map(c => `<div class="row">
-    <span class="grow">${esc(c.name)}</span>
-    <span class="dim" style="font-size:12px">${esc(c.status)}</span></div>`).join('');
-  $('#etat').innerHTML = `
-    <div class="card"><h2>Services</h2>${rows || '<p class="dim">aucun</p>'}</div>
-    <div class="card"><h2>Système</h2>
-      <div class="row"><span class="grow">Mémoire libre</span>
-        <span>${s.mem.MemAvailable || '?'}</span></div>
-      <div class="row"><span class="grow">Disque /brain</span>
-        <span>${fmtB(s.disk.used)} / ${fmtB(s.disk.total)}</span></div>
-    </div>
-    ${vaultCard(s.vault)}
-    <div class="card" id="updcard"></div>`;
-  renderUpdate();
+function btn(text, cls, onclick, extra) {
+  return h('button', Object.assign({type: 'button', class: 'btn ' + cls, text: text, on: {click: onclick}}, extra || {}));
 }
-/* Envoi du vault vers la forge : ce que lit Obsidian sur l'ordinateur. */
-function vaultCard(v){
-  const etat = !v ? ['inconnu', 'down'] : v.state === 'ok' ? ['à jour', 'up']
-    : v.state === 'error' ? ['en échec', 'down'] : ['inactif', 'idle'];
-  return `<div class="card"><h2>Vault</h2>
-    <div class="row"><span class="grow">Envoi des notes vers la forge</span>
-      <span class="pill ${etat[1]}">${etat[0]}</span></div>
-    <div class="row"><span class="grow">Dernier envoi</span>
-      <span>${v ? fmtDate(v.pushed_at) : 'inconnu'}</span></div>
-    ${v && v.error ? `<div class="msg ko">${esc(v.error)}</div>` : ''}
-    ${!v ? '<div class="msg dim">La mémoire ne répond pas : voir l\'onglet Services.</div>' : ''}</div>`;
+function msgEl(m) {
+  return m ? h('p', {class: 'msg ' + (m.ok ? 'ok' : 'ko'), role: 'status', text: m.text}) : null;
 }
-
-/* ---------------- mises à jour ---------------- */
-let UPD = {}, updLost = false, updTimer = null, updBusy = false;
-function fmtDate(iso){
+// Redessine un conteneur en gardant le champ qui a le focus et son curseur.
+function paint(box, nodes) {
+  const act = document.activeElement;
+  const id = act && box.contains(act) ? act.id : '';
+  const sel = id && 'selectionStart' in act ? [act.selectionStart, act.selectionEnd] : null;
+  box.replaceChildren(...nodes.filter(Boolean));
+  if (id) {
+    const again = document.getElementById(id);
+    if (again) {
+      again.focus();
+      if (sel) try { again.setSelectionRange(sel[0], sel[1]); } catch (e) { /* champ sans curseur */ }
+    }
+  }
+}
+function fmtB(n) { return n >= 1e9 ? (n / 1e9).toFixed(1).replace('.', ',') + ' Go' : Math.round(n / 1e6) + ' Mo'; }
+function fmtDate(iso) {
   if (!iso) return 'jamais';
   const d = new Date(iso);
-  return isNaN(d) ? 'jamais' : d.toLocaleString('fr-FR', {dateStyle:'short', timeStyle:'short'});
+  return isNaN(d) ? 'jamais' : d.toLocaleString('fr-FR', {dateStyle: 'medium', timeStyle: 'short'});
 }
-function updKey(){ return (UPD.state||'')+':'+(UPD.finished_at||UPD.started_at||''); }
-function updSeen(){ return localStorage.getItem('brain-upd-seen') === updKey(); }
-function updDismiss(){ localStorage.setItem('brain-upd-seen', updKey()); renderUpdate(); }
-function updReload(){ localStorage.setItem('brain-upd-seen', updKey()); location.reload(); }
+function kb(v) { const n = parseInt(String(v || ''), 10); return isNaN(n) ? null : n * 1024; }
 
-function renderUpdate(){
-  const u = UPD, bar = $('#updbar');
-  let html = '', cls = '';
-  if (u.state === 'running'){
-    const step = updLost ? "redémarrage de l'administration" : (u.step || 'démarrage');
-    html = `<div class="grow"><div class="head">Mise à jour vers ${esc(u.to||'')} en cours</div>
-      <div class="sub">${esc(step)}. Ne pas éteindre la box, cette page se reconnecte seule.</div>
-      <div class="track"><div></div></div></div>`;
-  } else if (u.state === 'failed' && !updSeen()){
-    cls = 'ko';
-    // L'erreur brute peut être une sortie de construction : on n'en montre que la dernière ligne.
-    const detail = String(u.error||'').split('\n').map(l => l.trim()).filter(Boolean).pop() || 'erreur inconnue';
-    html = `<div class="grow"><div class="head">La mise à jour${u.to ? ' vers '+esc(u.to) : ''} a échoué</div>
-      <div class="sub">${esc(u.message||'')}</div>
-      <div class="sub">Détail : ${esc(detail.slice(0, 180))}</div></div>
-      <button class="ghost" onclick="updDismiss()">Fermer</button>`;
-  } else if (u.state === 'done' && !updSeen()){
-    cls = 'ok';
-    html = `<div class="grow"><div class="head">${esc(u.message||'Mise à jour installée.')}</div>
-      <div class="sub">Recharger la page pour afficher la nouvelle version de l'administration.</div></div>
-      <button class="act" onclick="updReload()">Recharger</button>`;
-  } else if (u.available && u.latest){
-    html = `<div class="grow"><div class="head">Mise à jour disponible : ${esc(u.latest)}</div>
-      <div class="sub">Version installée : ${esc(u.current||'inconnue')}</div></div>
-      <button class="act" onclick="updApply()" ${updBusy?'disabled':''}>Mettre à jour</button>`;
-  }
-  bar.className = html ? ('on '+cls).trim() : '';
-  bar.innerHTML = html;
-
-  const card = $('#updcard');
-  if (!card) return;
-  const running = u.state === 'running';
-  card.innerHTML = `<h2>Version</h2>
-    <div class="row"><span class="grow">Version installée</span>
-      <span>${esc(u.current||'inconnue')}</span></div>
-    <div class="row"><span class="grow">Dernière version publiée</span>
-      <span>${esc(u.latest||'inconnue')}</span></div>
-    <div class="row"><span class="grow">Dernière vérification</span>
-      <span class="dim">${esc(fmtDate(u.checked_at))}</span>
-      <button class="ghost" onclick="updCheck()" ${running||updBusy?'disabled':''}>Vérifier</button></div>
-    ${u.error && !running && u.state !== 'failed' ? `<div class="msg ko">${esc(u.error)}</div>` : ''}
-    ${!u.error && !running && u.configured && !u.available && u.latest
-      ? '<div class="msg dim">La box est à jour.</div>' : ''}`;
-}
-async function loadUpdate(){
-  clearTimeout(updTimer);
-  try { UPD = await api('/update'); updLost = false; }
-  catch(e){ updLost = true; }
-  renderUpdate();
-  updTimer = setTimeout(loadUpdate, UPD.state === 'running' ? 3000 : 60000);
-}
-async function updCheck(){
-  updBusy = true; renderUpdate();
-  try { UPD = await api('/update/check', {method:'POST'}); }
-  catch(e){ UPD = Object.assign({}, UPD, {error: e.message}); }
-  updBusy = false; renderUpdate();
-}
-async function updApply(){
-  if (!confirm('Installer la version '+UPD.latest+' ? Les services redémarrent : la box est indisponible quelques minutes.')) return;
-  updBusy = true; renderUpdate();
-  try { UPD = await api('/update/apply', {method:'POST'}); }
-  catch(e){ alert('Mise à jour impossible : '+e.message); }
-  updBusy = false; loadUpdate();
-}
-
-/* ---------------- wifi ---------------- */
-let HOTSPOT = null; // état du hotspot de première connexion (jamais le mot de passe)
-// Le champ du mot de passe est en clair, exprès : une faute de frappe invisible
-// donne un hotspot que personne ne peut rejoindre. L'API ne le renvoie jamais.
-function hotspotCard(h){
-  const head = '<h2>Hotspot de première connexion</h2>';
-  if (!h.available) return `<div class="card">${head}
-    <p class="dim">Le hotspot demande deux cartes wifi : une pour le hotspot, une pour le wifi de la maison.</p></div>`;
-  if (!h.enabled) return `<div class="card">${head}
-    <p class="dim">Sans câble ni wifi, la box ouvre le réseau « ${esc(h.ssid)} » : on s'y connecte pour lui choisir un wifi.</p>
-    <div class="row"><input id="hspwd" class="grow" type="text" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false"
-      placeholder="mot de passe du hotspot, 8 à 63 caractères">
-      <button class="act" onclick="hotspotSave()">Activer</button></div></div>`;
-  return `<div class="card">${head}
-    <div class="row"><span class="grow">${esc(h.ssid)} <span class="dim">${esc(h.interface||'')}</span></span>
-      ${h.active ? '<span class="pill up">allumé</span>' : '<span class="pill idle">en veille</span>'}</div>
-    <p class="dim">S'allume quand la box n'a ni câble ni wifi, s'éteint dès qu'elle retrouve le réseau.</p>
-    <div class="row"><input id="hspwd" class="grow" type="text" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false"
-      placeholder="nouveau mot de passe, 8 à 63 caractères">
-      <button class="ghost" onclick="hotspotSave()">Changer</button>
-      <button class="ghost" onclick="hotspotOff()">Désactiver</button></div></div>`;
-}
-async function loadWifi(){
-  const st = await api('/wifi/status');
-  let html = `<div class="card"><h2>Interface</h2>
-    <div class="row"><span class="grow">${st.device || 'pas de wifi'}</span>
-      <span class="pill ${st.state==='connected'?'up':'down'}">${st.state}</span></div>
-    ${st.connected ? `<div class="row"><span class="grow">Connecté à</span>
-      <span>${esc(st.connected)}</span>
-      <button class="ghost" onclick="wifiDisconnect()">Déconnecter</button></div>`:''}
-  </div>`;
-  let hspCard = '';
-  try { HOTSPOT = await api('/hotspot'); hspCard = hotspotCard(HOTSPOT); }
-  catch(e){ HOTSPOT = null; }
-  html += hspCard;
-  if (st.saved_connections.length){
-    html += `<div class="card"><h2>Réseaux enregistrés</h2>` +
-      st.saved_connections.map(n => `<div class="row">
-        <span class="grow">${esc(n)}</span>
-        <button class="ghost" onclick="wifiForget('${esc(n)}')">Oublier</button></div>`).join('') + '</div>';
-  }
-  html += `<div class="card"><h2>Scan <button class="ghost" onclick="loadWifi()">↻</button></h2>
-    <div id="scan" class="dim">scan en cours…</div></div>`;
-  $('#wifi').innerHTML = html;
+async function api(path, opts) {
+  opts = opts || {};
+  const headers = {'Content-Type': 'application/json'};
+  if (A.token) headers['X-Admin-Token'] = A.token;
+  let r;
   try {
-    const nets = await api('/wifi/scan');
-    const visibles = nets.filter(n => !(HOTSPOT && n.ssid === HOTSPOT.ssid));
-    $('#scan').innerHTML = visibles.map(n => `<div class="row">
-      <span class="grow">${esc(n.ssid)} <span class="dim">${esc(n.security)}</span></span>
-      <span class="dim">${n.signal}%</span>
-      <button class="act" onclick="wifiConnect('${esc(n.ssid)}')">Connecter</button>
-    </div>`).join('') || '<p class="dim">aucun réseau trouvé</p>';
-  } catch(e){ $('#scan').textContent = 'scan impossible : '+e.message; }
-}
-async function wifiConnect(ssid){
-  const password = prompt('Mot de passe pour « '+ssid+' » (laisser vide si réseau ouvert)') || '';
-  try { const r = await api('/wifi/connect', {method:'POST',
-    body: JSON.stringify({ssid, password})});
-    alert(HOTSPOT && HOTSPOT.active
-      ? 'La box a rejoint « '+ssid+' ». Le hotspot va s\'éteindre : reconnectez cet appareil à votre wifi, puis rouvrez cette page.'
-      : 'Connecté : '+r.result);
-    loadWifi();
-  } catch(e){ alert('Échec : '+e.message); }
-}
-async function wifiDisconnect(){ await api('/wifi/disconnect',{method:'POST'});
-  loadWifi(); }
-async function wifiForget(n){ if (!confirm('Oublier « '+n+' » ?')) return;
-  await api('/wifi/connections/'+encodeURIComponent(n),{method:'DELETE'}); loadWifi(); }
-async function hotspotSave(){
-  const password = $('#hspwd').value;
-  if (password.length < 8 || password.length > 63){
-    alert('Le mot de passe du hotspot doit faire entre 8 et 63 caractères.'); return; }
-  try { await api('/hotspot', {method:'POST', body: JSON.stringify({password})}); loadWifi(); }
-  catch(e){ alert('Échec : '+e.message); }
-}
-async function hotspotOff(){
-  if (!confirm('Désactiver le hotspot ? Sans câble ni wifi connu, la box ne sera plus joignable.')) return;
-  try { await api('/hotspot', {method:'DELETE'}); loadWifi(); }
-  catch(e){ alert('Échec : '+e.message); }
+    r = await fetch('/api' + path, {method: opts.method || 'GET', headers: headers, cache: 'no-store',
+                                    body: opts.body !== undefined ? JSON.stringify(opts.body) : undefined});
+  } catch (e) {
+    throw new Error('La box ne répond pas.');
+  }
+  if (r.status === 401) {
+    $('#tokenbar').hidden = false;
+    $('#tokenmsg').className = 'msg ko';
+    $('#tokenmsg').textContent = A.token ? 'Jeton refusé.' : 'Cette box demande un jeton.';
+    throw new Error('Jeton demandé.');
+  }
+  const data = await r.json().catch(() => ({}));
+  if (!r.ok) throw new Error(data.detail || data.error || ('erreur ' + r.status));
+  return data;
 }
 
-/* ---------------- réglages : fournisseurs et rôles ---------------- */
-// Une règle : un rôle (extraction, embeddings, OCR) = un fournisseur + un modèle.
-const ROLES = [
-  {id:'llm', kind:'chat', title:'LightRAG : extraction et requête',
-   note:'Modèle de langage qui lit les documents et répond aux recherches.'},
-  {id:'embedding', kind:'embedding', title:'Embeddings',
-   note:"Identité de l'index : changer de fournisseur, de modèle ou de dimension impose de réindexer tous les documents."},
-  {id:'ocr', kind:'chat', title:'OCR des scans et des images',
-   note:"Modèle capable de lire une image. Laisser vide pour ne pas faire d'OCR."},
-];
-let CFG = null, CFG_ORIG = null, MODELS = {};
-
-function cfgAdopt(c){
-  const idx = id => Math.max(0, c.providers.findIndex(p => p.id === id));
-  CFG = {providers: c.providers.map(p => ({id:p.id, name:p.name, url:p.url, key:p.key})),
-         roles: {}, index_documents: c.index_documents};
-  ROLES.forEach(r => { const x = c.roles[r.id] || {};
-    CFG.roles[r.id] = {pi: idx(x.provider), model: x.model || '', dim: x.dim}; });
-  CFG_ORIG = JSON.stringify(cfgEmbedding());
+/* ================= État ================= */
+function svcInfo(c) {
+  const st = String(c.status || '');
+  const up = /^Up\b/.test(st);
+  const sick = /unhealthy/.test(st);
+  const starting = /health: starting|Restarting/.test(st);
+  const n = NAMES[c.name] || [c.name, ''];
+  let pill = up ? ['up', 'En marche'] : ['down', 'Arrêté'];
+  if (sick) pill = ['down', 'En difficulté'];
+  else if (starting) pill = ['busy', 'Démarrage'];
+  return {label: n[0], tech: n[1], up: up && !sick, pill: pill, raw: st};
 }
-function cfgEmbedding(){
-  const e = CFG.roles.embedding, p = CFG.providers[e.pi] || {};
-  return [String(p.url||'').replace(/\/+$/,''), String(e.model||'').trim(), String(e.dim||'').trim()];
-}
-function provRef(i){ const p = CFG.providers[i] || {}; return p.id || (p.name||'').trim(); }
 
-async function loadConfig(){
-  $('#config').innerHTML = '<div class="card"><p class="dim">Chargement des réglages…</p></div>';
-  try { cfgAdopt(await api('/config')); }
-  catch(e){
-    $('#config').innerHTML = `<div class="card"><div class="msg ko">Réglages illisibles : ${esc(e.message)}</div>
-      <button class="ghost" onclick="loadConfig()" style="margin-top:10px">Réessayer</button></div>`;
+function overall() {
+  const s = A.status;
+  if (A.statusErr) return ['ko', 'La box ne répond pas', A.statusErr];
+  if (!s) return ['', 'Lecture de l’état', ''];
+  const bad = s.containers.map(svcInfo).filter((x) => !x.up && x.pill[0] !== 'busy');
+  if (bad.length) {
+    return ['ko', bad.length === 1 ? 'Un service ne marche pas' : bad.length + ' services ne marchent pas',
+            bad.map((x) => x.label).join(', ') + '. Onglet Services pour le redémarrer.'];
+  }
+  if (s.vault && s.vault.state === 'error') return ['ko', 'Les notes ne partent plus vers Obsidian', s.vault.error || ''];
+  if (A.upd.state === 'running') return ['busy', 'Mise à jour en cours', 'Ne pas éteindre la box.'];
+  const disk = s.disk || {};
+  if (disk.total && disk.used / disk.total > 0.9) return ['ko', 'Le disque est presque plein', fmtB(disk.free) + ' libres.'];
+  return ['ok', 'Tout va bien', 'Tous les services sont en marche.'];
+}
+
+function renderEtat() {
+  const box = $('#etat');
+  const s = A.status;
+  const [cls, title, sub] = overall();
+  const win = h('div', {class: 'window'},
+    h('div', {class: 'state', role: 'status'}, h('span', {class: 'lamp ' + cls, 'aria-hidden': 'true'}),
+      h('div', {}, h('h3', {text: title}), sub ? h('p', {text: sub}) : null)));
+  if (s) {
+    const disk = s.disk || {};
+    const pct = disk.total ? Math.round(100 * disk.used / disk.total) : 0;
+    const mt = kb(s.mem.MemTotal), ma = kb(s.mem.MemAvailable);
+    const v = s.vault;
+    const vaultTxt = !v ? 'inconnu' : v.state === 'ok' ? 'à jour' : v.state === 'error' ? 'en échec' : 'inactif';
+    win.append(h('div', {class: 'tiles'},
+      h('div', {class: 'tile'}, h('div', {class: 'k', text: 'Espace disque'}),
+        h('div', {class: 'v', text: fmtB(disk.free || 0) + ' libres'}),
+        h('div', {class: 'meter' + (pct > 90 ? ' full' : ''), role: 'img', 'aria-label': pct + ' % utilisés'},
+          h('i', {style: 'width:' + pct + '%'})),
+        h('div', {class: 's', text: fmtB(disk.used || 0) + ' utilisés sur ' + fmtB(disk.total || 0)})),
+      h('div', {class: 'tile'}, h('div', {class: 'k', text: 'Mémoire vive libre'}),
+        h('div', {class: 'v', text: ma !== null ? fmtB(ma) : '?'}),
+        h('div', {class: 's', text: mt !== null ? 'sur ' + fmtB(mt) : ''})),
+      h('div', {class: 'tile'}, h('div', {class: 'k', text: 'Version'}),
+        h('div', {class: 'v', text: A.upd.current || 'inconnue'}),
+        h('div', {class: 's', text: A.upd.available && A.upd.latest ? 'Mise à jour disponible : ' + A.upd.latest
+                                     : (A.upd.latest ? 'À jour' : '')})),
+      h('div', {class: 'tile'}, h('div', {class: 'k', text: 'Copie pour Obsidian'}),
+        h('div', {class: 'v', text: vaultTxt}),
+        h('div', {class: 's', text: v ? 'Dernier envoi : ' + fmtDate(v.pushed_at) : 'La page de la mémoire ne répond pas.'}))));
+  }
+  const svc = s ? h('section', {class: 'plate'}, h('h2', {text: 'Services'}),
+    h('ul', {class: 'list'}, s.containers.map((c) => {
+      const x = svcInfo(c);
+      return h('li', {class: 'row'},
+        h('div', {class: 'grow'}, h('div', {class: 'name', text: x.label}),
+          h('div', {class: 'sub', text: (x.tech ? x.tech + ' · ' : '') + x.raw})),
+        h('span', {class: 'pill ' + x.pill[0], text: x.pill[1]}));
+    }))) : null;
+  paint(box, [h('section', {class: 'plate'}, win), svc]);
+}
+
+async function loadStatus() {
+  try {
+    A.status = await api('/status');
+    A.statusErr = '';
+    $('#host').textContent = A.status.brain_host || A.status.host || HOST;
+  } catch (e) {
+    A.statusErr = e.message;
+  }
+  renderEtat();
+  if (A.tab === 'avance') renderServices();
+  if (A.tab === 'liens') renderLiens();
+}
+
+/* ================= Mises à jour ================= */
+function updKey() { return (A.upd.state || '') + ':' + (A.upd.finished_at || A.upd.started_at || ''); }
+function updSeen() { try { return localStorage.getItem('brain-upd-seen') === updKey(); } catch (e) { return false; } }
+function updMark() { try { localStorage.setItem('brain-upd-seen', updKey()); } catch (e) { /* sans stockage */ } }
+
+function renderUpdBar() {
+  const u = A.upd, bar = $('#updbar');
+  let nodes = [], cls = '';
+  if (u.state === 'running') {
+    const step = A.updLost ? "redémarrage des réglages" : (u.step || 'démarrage');
+    nodes = [h('div', {class: 'grow'}, h('div', {class: 'head', text: 'Mise à jour vers ' + (u.to || '') + ' en cours'}),
+      h('div', {class: 'sub', text: step + '. Ne pas éteindre la box : cette page se reconnecte seule.'}),
+      h('div', {class: 'track'}, h('div'))) ];
+  } else if (u.state === 'failed' && !updSeen()) {
+    cls = 'ko';
+    // L'erreur brute peut être une sortie de construction : seule sa dernière ligne est montrée.
+    const detail = String(u.error || '').split('\n').map((l) => l.trim()).filter(Boolean).pop() || 'erreur inconnue';
+    nodes = [h('div', {class: 'grow'}, h('div', {class: 'head', text: 'La mise à jour' + (u.to ? ' vers ' + u.to : '') + ' a échoué'}),
+      u.message ? h('div', {class: 'sub', text: u.message}) : null,
+      h('div', {class: 'sub', text: 'Détail : ' + detail.slice(0, 180)})),
+      btn('Fermer', 'ghost small', () => { updMark(); renderUpdBar(); })];
+  } else if (u.state === 'done' && !updSeen()) {
+    cls = 'ok';
+    nodes = [h('div', {class: 'grow'}, h('div', {class: 'head', text: u.message || 'Mise à jour installée.'}),
+      h('div', {class: 'sub', text: 'Recharger la page pour afficher la nouvelle version des réglages.'})),
+      btn('Recharger', 'act', () => { updMark(); location.reload(); })];
+  } else if (u.available && u.latest) {
+    nodes = [h('div', {class: 'grow'}, h('div', {class: 'head', text: 'Mise à jour disponible : ' + u.latest}),
+      h('div', {class: 'sub', text: 'Version installée : ' + (u.current || 'inconnue')})),
+      btn('Voir', 'act small', () => { showTab('maj'); A.updConfirm = true; renderUpdate(); })];
+  }
+  bar.className = nodes.length ? ('on ' + cls).trim() : '';
+  bar.replaceChildren(...nodes.filter(Boolean));
+  $('#upddot').hidden = !(u.available && u.latest && u.state !== 'running');
+}
+
+function renderUpdate() {
+  renderUpdBar();
+  const u = A.upd, running = u.state === 'running';
+  const rows = [
+    ['Version installée', u.current || 'inconnue'],
+    ['Dernière version publiée', u.latest || 'inconnue'],
+    ['Dernière vérification', fmtDate(u.checked_at)],
+  ].map(([k, v]) => h('li', {class: 'row'}, h('div', {class: 'grow'}, h('div', {class: 'sub', text: k}),
+                                                h('div', {class: 'name', text: v}))));
+  let action;
+  if (running) {
+    action = h('p', {class: 'msg', text: 'Installation en cours : ' + (u.step || 'démarrage') + '.'});
+  } else if (u.available && u.latest && A.updConfirm) {
+    action = h('div', {class: 'confirm'},
+      h('p', {text: 'Installer la version ' + u.latest + ' ? Les services redémarrent : la box est indisponible quelques minutes, puis tout revient seul.'}),
+      h('div', {class: 'btns'},
+        btn('Installer ' + u.latest, 'act', updApply, {disabled: A.updBusy}),
+        btn('Annuler', 'ghost', () => { A.updConfirm = false; renderUpdate(); })));
+  } else if (u.available && u.latest) {
+    action = h('div', {class: 'btns'}, btn('Installer ' + u.latest, 'act', () => { A.updConfirm = true; renderUpdate(); }),
+      btn('Vérifier à nouveau', 'ghost', updCheck, {disabled: A.updBusy}));
+  } else {
+    action = h('div', {class: 'btns'}, btn(A.updBusy ? 'Vérification…' : 'Vérifier maintenant', 'act', updCheck, {disabled: A.updBusy}));
+  }
+  const note = u.error && !running && u.state !== 'failed' ? h('p', {class: 'msg ko', text: u.error})
+    : (!u.error && !running && u.configured && !u.available && u.latest ? h('p', {class: 'msg ok', text: 'La box est à jour.'}) : null);
+  paint($('#maj'), [h('section', {class: 'plate'}, h('h2', {text: 'Version de la box'}),
+    h('p', {class: 'lead', text: 'La box vérifie seule plusieurs fois par jour. Rien ne s’installe sans votre accord.'}),
+    h('ul', {class: 'list'}, rows), h('div', {class: 'btns'}), action, note)]);
+  if (A.tab === 'etat' && A.status) renderEtat();
+}
+
+async function loadUpdate() {
+  clearTimeout(A.updTimer);
+  try { A.upd = await api('/update'); A.updLost = false; }
+  catch (e) { A.updLost = true; }
+  renderUpdate();
+  A.updTimer = setTimeout(loadUpdate, A.upd.state === 'running' ? 3000 : 60000);
+}
+async function updCheck() {
+  A.updBusy = true; renderUpdate();
+  try { A.upd = await api('/update/check', {method: 'POST'}); }
+  catch (e) { A.upd = Object.assign({}, A.upd, {error: e.message}); }
+  A.updBusy = false; renderUpdate();
+}
+async function updApply() {
+  A.updBusy = true; renderUpdate();
+  try { A.upd = await api('/update/apply', {method: 'POST'}); A.updConfirm = false; }
+  catch (e) { A.upd = Object.assign({}, A.upd, {error: 'Mise à jour impossible : ' + e.message}); }
+  A.updBusy = false; loadUpdate();
+}
+
+/* ================= Wifi ================= */
+function signal(n) {
+  const v = parseInt(n.signal, 10);
+  if (isNaN(v)) return '';
+  return (v >= 67 ? 'Fort' : v >= 34 ? 'Moyen' : 'Faible') + ' (' + v + ' %)';
+}
+function wifiState(st) {
+  if (!st) return ['', 'Lecture du wifi', ''];
+  if (st.state === 'absent' || !st.device) return ['', 'Pas de wifi sur cette box', 'Elle se connecte par câble.'];
+  if (st.connected) return ['ok', 'Connectée à « ' + st.connected + ' »', 'Carte ' + st.device];
+  if (/connecting/.test(st.state)) return ['busy', 'Connexion en cours', 'Carte ' + st.device];
+  return ['ko', 'Le wifi n’est pas connecté', 'Choisir un réseau ci-dessous.'];
+}
+
+function joinForm(n) {
+  const open = n.security === 'open' || n.security === '--';
+  return h('div', {class: 'join'},
+    open ? h('p', {class: 'help', text: 'Réseau ouvert : aucun mot de passe.'})
+      : h('div', {class: 'field'}, h('label', {for: 'joinpw', text: 'Mot de passe du réseau « ' + n.ssid + ' »'}),
+          h('div', {class: 'pw'},
+            h('input', {id: 'joinpw', type: 'password', autocomplete: 'off', autocapitalize: 'off', spellcheck: 'false',
+                        value: A.joinPw, on: {input: (e) => { A.joinPw = e.target.value; },
+                                              keydown: (e) => { if (e.key === 'Enter') wifiConnect(n.ssid); }}}),
+            btn('Afficher', 'ghost small', (e) => {
+              const f = $('#joinpw'); const show = f.type === 'password';
+              f.type = show ? 'text' : 'password'; e.target.textContent = show ? 'Masquer' : 'Afficher';
+            }))),
+    h('div', {class: 'btns'},
+      btn(A.joinBusy ? 'Connexion…' : 'Se connecter', 'act', () => wifiConnect(n.ssid), {disabled: A.joinBusy}),
+      btn('Annuler', 'ghost', () => { A.join = null; A.joinPw = ''; renderWifi(); }, {disabled: A.joinBusy})));
+}
+
+function hotspotPlate(hs) {
+  const head = h('h2', {text: 'Hotspot de première connexion'});
+  if (!hs) return null;
+  if (!hs.available) {
+    return h('section', {class: 'plate'}, head,
+      h('p', {class: 'lead', text: 'Le hotspot demande deux cartes wifi : une pour le hotspot, une pour le wifi de la maison.'}));
+  }
+  // Le mot de passe se saisit en clair, exprès : une faute de frappe invisible donne un
+  // hotspot que personne ne peut rejoindre. L'API ne le renvoie jamais.
+  const pw = h('div', {class: 'field'},
+    h('label', {for: 'hspwd', text: hs.enabled ? 'Nouveau mot de passe du hotspot' : 'Mot de passe du hotspot'}),
+    h('input', {id: 'hspwd', type: 'text', autocomplete: 'off', autocapitalize: 'off', autocorrect: 'off',
+                spellcheck: 'false', placeholder: '8 à 63 caractères', value: A.hspPw,
+                on: {input: (e) => { A.hspPw = e.target.value; }}}));
+  if (!hs.enabled) {
+    return h('section', {class: 'plate'}, head,
+      h('p', {class: 'lead', text: 'Sans câble ni wifi, la box ouvre le réseau « ' + hs.ssid + ' » : on s’y connecte pour lui choisir un wifi.'}),
+      h('div', {class: 'role'}, pw, h('div', {class: 'btns'}, btn('Activer le hotspot', 'act', hotspotSave, {disabled: A.hspBusy})),
+        msgEl(A.hspMsg)));
+  }
+  return h('section', {class: 'plate'}, head,
+    h('ul', {class: 'list'}, h('li', {class: 'row'},
+      h('div', {class: 'grow'}, h('div', {class: 'name', text: hs.ssid}), h('div', {class: 'sub', text: 'Carte ' + (hs.interface || '?')})),
+      h('span', {class: 'pill ' + (hs.active ? 'up' : 'idle'), text: hs.active ? 'Allumé' : 'En veille'}))),
+    h('p', {class: 'lead', text: 'Il s’allume seul quand la box n’a ni câble ni wifi, et s’éteint dès qu’elle retrouve le réseau.'}),
+    h('div', {class: 'role'}, pw,
+      A.hspOffConfirm
+        ? h('div', {class: 'confirm'}, h('p', {text: 'Désactiver le hotspot ? Sans câble ni wifi connu, la box ne sera plus joignable.'}),
+            h('div', {class: 'btns'}, btn('Désactiver', 'ghost danger', hotspotOff, {disabled: A.hspBusy}),
+              btn('Annuler', 'ghost', () => { A.hspOffConfirm = false; renderWifi(); })))
+        : h('div', {class: 'btns'}, btn('Changer le mot de passe', 'act', hotspotSave, {disabled: A.hspBusy}),
+            btn('Désactiver', 'ghost', () => { A.hspOffConfirm = true; renderWifi(); })),
+      msgEl(A.hspMsg)));
+}
+
+function renderWifi() {
+  const st = A.wifi;
+  const [cls, title, sub] = A.wifiErr ? ['ko', 'Wifi illisible', A.wifiErr] : wifiState(st);
+  const current = h('section', {class: 'plate'},
+    h('div', {class: 'window'}, h('div', {class: 'state', role: 'status'},
+      h('span', {class: 'lamp ' + cls, 'aria-hidden': 'true'}), h('div', {}, h('h3', {text: title}), sub ? h('p', {text: sub}) : null))),
+    st && st.connected ? h('div', {class: 'btns', style: 'margin-top:12px'},
+      A.discConfirm
+        ? h('div', {class: 'confirm'}, h('p', {text: 'Déconnecter la box de « ' + st.connected + ' » ? Si cette page passe par ce wifi, elle ne répondra plus.'}),
+            h('div', {class: 'btns'}, btn('Déconnecter', 'ghost danger', wifiDisconnect), btn('Annuler', 'ghost', () => { A.discConfirm = false; renderWifi(); })))
+        : btn('Déconnecter', 'ghost small', () => { A.discConfirm = true; renderWifi(); })) : null,
+    msgEl(A.wifiMsg));
+
+  let scanBody;
+  if (A.scanErr) scanBody = h('p', {class: 'msg ko', text: 'Recherche impossible : ' + A.scanErr});
+  else if (!A.scan) scanBody = h('p', {class: 'msg dim', text: 'Recherche des réseaux à proximité…'});
+  else {
+    const hsName = A.hotspot && A.hotspot.ssid;
+    const nets = A.scan.filter((n) => n.ssid !== hsName);
+    scanBody = nets.length ? h('ul', {class: 'list'}, nets.map((n) => {
+      const here = st && st.connected === n.ssid;
+      const open = n.security === 'open' || n.security === '--';
+      return h('li', {class: 'row'},
+        h('div', {class: 'grow'}, h('div', {class: 'name', text: n.ssid}),
+          h('div', {class: 'sub', text: [signal(n), open ? 'ouvert' : 'protégé'].filter(Boolean).join(' · ')})),
+        here ? h('span', {class: 'pill up', text: 'Connectée'})
+          : (A.join === n.ssid ? null : btn('Rejoindre', 'ghost small', () => { A.join = n.ssid; A.joinPw = ''; A.wifiMsg = null; renderWifi(); setTimeout(() => { const f = $('#joinpw'); if (f) f.focus(); }, 0); })),
+        A.join === n.ssid ? joinForm(n) : null);
+    })) : h('p', {class: 'msg dim', text: 'Aucun réseau trouvé.'});
+  }
+  const scan = h('section', {class: 'plate'},
+    h('div', {class: 'ph'}, h('h2', {text: 'Réseaux à proximité'}),
+      btn(A.scanBusy ? 'Recherche…' : 'Actualiser', 'ghost small', loadScan, {disabled: A.scanBusy})), scanBody);
+
+  const saved = st && st.saved_connections && st.saved_connections.length ? h('section', {class: 'plate'},
+    h('h2', {text: 'Réseaux enregistrés'}),
+    h('p', {class: 'lead', text: 'La box s’y reconnecte seule quand ils sont à portée.'}),
+    h('ul', {class: 'list'}, st.saved_connections.map((name) => h('li', {class: 'row'},
+      h('div', {class: 'grow'}, h('div', {class: 'name', text: name})),
+      A.forget === name
+        ? h('div', {class: 'end'}, h('span', {class: 'dim', text: 'Oublier ce réseau ?'}),
+            btn('Oublier', 'ghost small danger', () => wifiForget(name)), btn('Annuler', 'ghost small', () => { A.forget = null; renderWifi(); }))
+        : btn('Oublier', 'ghost small', () => { A.forget = name; renderWifi(); }))))) : null;
+
+  paint($('#wifi'), [current, scan, hotspotPlate(A.hotspot), saved]);
+}
+
+async function loadWifi() {
+  try { A.wifi = await api('/wifi/status'); A.wifiErr = ''; } catch (e) { A.wifiErr = e.message; }
+  try { A.hotspot = await api('/hotspot'); } catch (e) { A.hotspot = null; }
+  renderWifi();
+}
+async function loadScan() {
+  if (A.scanBusy) return;
+  A.scanBusy = true; A.scanErr = ''; renderWifi();
+  try { A.scan = await api('/wifi/scan'); } catch (e) { A.scanErr = e.message; }
+  A.scanBusy = false; renderWifi();
+}
+async function wifiConnect(ssid) {
+  A.joinBusy = true; renderWifi();
+  try {
+    const r = await api('/wifi/connect', {method: 'POST', body: {ssid: ssid, password: A.joinPw}});
+    A.wifiMsg = {ok: true, text: A.hotspot && A.hotspot.active
+      ? 'La box a rejoint « ' + ssid + ' ». Le hotspot va s’éteindre : reconnecter cet appareil à votre wifi, puis rouvrir cette page.'
+      : 'Connectée à « ' + ssid + ' ».' + (r.result ? ' ' + r.result : '')};
+    A.join = null; A.joinPw = '';
+  } catch (e) {
+    A.wifiMsg = {ok: false, text: 'Connexion à « ' + ssid + ' » impossible : ' + e.message};
+  }
+  A.joinBusy = false;
+  await loadWifi();
+  window.scrollTo({top: 0, behavior: 'smooth'});
+}
+async function wifiDisconnect() {
+  A.discConfirm = false;
+  try { await api('/wifi/disconnect', {method: 'POST'}); A.wifiMsg = {ok: true, text: 'Wifi déconnecté.'}; }
+  catch (e) { A.wifiMsg = {ok: false, text: 'Déconnexion impossible : ' + e.message}; }
+  loadWifi();
+}
+async function wifiForget(name) {
+  A.forget = null;
+  try { await api('/wifi/connections/' + encodeURIComponent(name), {method: 'DELETE'}); A.wifiMsg = {ok: true, text: '« ' + name + ' » est oublié.'}; }
+  catch (e) { A.wifiMsg = {ok: false, text: 'Impossible d’oublier « ' + name + ' » : ' + e.message}; }
+  loadWifi();
+}
+async function hotspotSave() {
+  const password = A.hspPw;
+  if (password.length < 8 || password.length > 63) {
+    A.hspMsg = {ok: false, text: 'Le mot de passe du hotspot doit faire entre 8 et 63 caractères.'};
+    renderWifi(); return;
+  }
+  A.hspBusy = true; renderWifi();
+  try { await api('/hotspot', {method: 'POST', body: {password: password}}); A.hspPw = ''; A.hspMsg = {ok: true, text: 'Hotspot enregistré.'}; }
+  catch (e) { A.hspMsg = {ok: false, text: 'Échec : ' + e.message}; }
+  A.hspBusy = false; loadWifi();
+}
+async function hotspotOff() {
+  A.hspBusy = true; A.hspOffConfirm = false; renderWifi();
+  try { await api('/hotspot', {method: 'DELETE'}); A.hspMsg = {ok: true, text: 'Hotspot désactivé.'}; }
+  catch (e) { A.hspMsg = {ok: false, text: 'Échec : ' + e.message}; }
+  A.hspBusy = false; loadWifi();
+}
+
+/* ================= Modèles ================= */
+function cfgAdopt(c) {
+  const idx = (id) => Math.max(0, c.providers.findIndex((p) => p.id === id));
+  A.cfg = {providers: c.providers.map((p) => ({id: p.id, name: p.name, url: p.url, key: p.key})),
+           roles: {}, index_documents: c.index_documents};
+  ROLES.forEach((r) => { const x = c.roles[r.id] || {};
+    A.cfg.roles[r.id] = {pi: idx(x.provider), model: x.model || '', dim: x.dim}; });
+  A.cfgOrig = JSON.stringify(cfgEmbedding());
+}
+function cfgEmbedding() {
+  const e = A.cfg.roles.embedding, p = A.cfg.providers[e.pi] || {};
+  return [String(p.url || '').replace(/\/+$/, ''), String(e.model || '').trim(), String(e.dim || '').trim()];
+}
+function provRef(i) { const p = A.cfg.providers[i] || {}; return p.id || (p.name || '').trim(); }
+
+async function loadConfig() {
+  paint($('#modeles'), [h('section', {class: 'plate'}, h('p', {class: 'msg dim', text: 'Lecture des réglages…'}))]);
+  try { cfgAdopt(await api('/config')); A.cfgErr = ''; }
+  catch (e) {
+    A.cfgErr = e.message;
+    paint($('#modeles'), [h('section', {class: 'plate'}, h('p', {class: 'msg ko', text: 'Réglages illisibles : ' + e.message}),
+      h('div', {class: 'btns', style: 'margin-top:10px'}, btn('Réessayer', 'ghost', loadConfig)))]);
     return;
   }
   renderConfig();
 }
 
-function renderConfig(){
-  const provs = CFG.providers.map((p, i) => `<div class="prov">
-      <label>Nom<input value="${esc(p.name)}" autocomplete="off"
-        oninput="provRename(${i}, this.value)"></label>
-      <label>Adresse de l'API<input value="${esc(p.url)}" autocomplete="off" spellcheck="false"
-        placeholder="https://…/v1" oninput="CFG.providers[${i}].url=this.value"></label>
-      <label>Clé<input value="${esc(p.key)}" autocomplete="off" spellcheck="false"
-        oninput="CFG.providers[${i}].key=this.value"></label>
-      <button class="ghost" onclick="provRemove(${i})" ${CFG.providers.length < 2 ? 'disabled' : ''}>Retirer</button>
-    </div>`).join('');
-  const options = sel => CFG.providers.map((p, i) =>
-    `<option value="${i}" ${i===sel?'selected':''}>${esc(p.name || 'sans nom')}</option>`).join('');
-  const roles = ROLES.map(r => { const x = CFG.roles[r.id]; return `<div class="card"><h2>${esc(r.title)}</h2>
-      <div class="row"><span class="grow">Fournisseur</span>
-        <select style="max-width:340px" onchange="roleProvider('${r.id}', this.value)">${options(x.pi)}</select></div>
-      <div class="row"><span class="grow">Modèle</span>
-        <input list="dl_${r.id}" value="${esc(x.model)}" style="max-width:340px" autocomplete="off"
-          spellcheck="false" oninput="CFG.roles.${r.id}.model=this.value">
-        <datalist id="dl_${r.id}"></datalist></div>
-      ${r.id === 'embedding' ? `<div class="row"><span class="grow">Dimension</span>
-        <input value="${esc(x.dim ?? '')}" inputmode="numeric" style="max-width:100px"
-          oninput="CFG.roles.embedding.dim=this.value"></div>` : ''}
-      <div class="msg dim" id="hint_${r.id}"></div>
-      <div class="msg dim">${esc(r.note)}${r.id === 'embedding' && CFG.index_documents != null
-        ? ' Documents dans l’index : ' + CFG.index_documents + '.' : ''}</div>
-    </div>`; }).join('');
-  $('#config').innerHTML = `
-    <div class="card"><h2>Fournisseurs</h2>${provs}
-      <div style="margin-top:12px"><button class="ghost" onclick="provAdd()">Ajouter un fournisseur</button></div>
-      <div class="msg dim">Tout service compatible avec l'API OpenAI. La clé peut rester vide pour un serveur local.</div>
-    </div>${roles}
-    <button class="act" id="cfgsave" onclick="saveConfig()">Enregistrer et appliquer</button>
-    <div id="cfgmsg" class="msg"></div>`;
-  ROLES.forEach(r => loadModels(r.id));
+function field(id, label, input, help) {
+  return h('div', {class: 'field'}, h('label', {for: id, text: label}), input, help ? h('p', {class: 'help', text: help}) : null);
 }
 
-function provRename(i, name){
+function renderConfig() {
+  const C = A.cfg;
+  const provs = C.providers.map((p, i) => h('div', {class: 'prov'},
+    h('div', {class: 'grid2'},
+      field('pn' + i, 'Nom', h('input', {id: 'pn' + i, value: p.name, autocomplete: 'off', on: {input: (e) => provRename(i, e.target.value)}})),
+      field('pu' + i, 'Adresse de l’API', h('input', {id: 'pu' + i, type: 'url', value: p.url, autocomplete: 'off', spellcheck: 'false',
+        placeholder: 'https://…/v1', on: {input: (e) => { C.providers[i].url = e.target.value; }}}))),
+    field('pk' + i, 'Clé', h('div', {class: 'pw'},
+      h('input', {id: 'pk' + i, type: 'password', value: p.key, autocomplete: 'off', spellcheck: 'false',
+                  placeholder: 'vide pour un serveur local', on: {input: (e) => { C.providers[i].key = e.target.value; }}}),
+      btn('Afficher', 'ghost small', (e) => {
+        const f = document.getElementById('pk' + i); const show = f.type === 'password';
+        f.type = show ? 'text' : 'password'; e.target.textContent = show ? 'Masquer' : 'Afficher';
+      }))),
+    h('div', {class: 'btns'}, btn('Retirer ce fournisseur', 'ghost small', () => provRemove(i), {disabled: C.providers.length < 2}))));
+
+  const roles = ROLES.map((r) => {
+    const x = C.roles[r.id];
+    const sel = h('select', {id: 'rp_' + r.id, on: {change: (e) => roleProvider(r.id, e.target.value)}},
+      C.providers.map((p, i) => { const o = h('option', {value: i, text: p.name || 'sans nom'}); if (i === x.pi) o.selected = true; return o; }));
+    return h('section', {class: 'plate'}, h('h2', {text: r.title}),
+      h('div', {class: 'role'},
+        h('div', {class: 'grid2'},
+          field('rp_' + r.id, 'Fournisseur', sel),
+          field('rm_' + r.id, 'Modèle', h('div', {},
+            h('input', {id: 'rm_' + r.id, list: 'dl_' + r.id, value: x.model, autocomplete: 'off', spellcheck: 'false',
+                        on: {input: (e) => { x.model = e.target.value; }}}),
+            h('datalist', {id: 'dl_' + r.id})))),
+        r.id === 'embedding' ? field('rd', 'Dimension', h('input', {id: 'rd', value: x.dim == null ? '' : x.dim, inputmode: 'numeric',
+          on: {input: (e) => { x.dim = e.target.value; }}})) : null,
+        h('p', {class: 'help', id: 'hint_' + r.id}),
+        h('p', {class: 'help', text: r.note + (r.id === 'embedding' && C.index_documents != null
+          ? ' Documents dans l’index : ' + C.index_documents + '.' : '')})));
+  });
+
+  paint($('#modeles'), [
+    h('section', {class: 'plate'}, h('h2', {text: 'Fournisseurs'}),
+      h('p', {class: 'lead', text: 'Tout service compatible avec l’API OpenAI. La clé peut rester vide pour un serveur local.'}),
+      provs, h('div', {class: 'btns', style: 'margin-top:12px'}, btn('Ajouter un fournisseur', 'ghost', provAdd))),
+    ...roles,
+    h('section', {class: 'plate', id: 'cfgsave'})]);
+  renderCfgSave();
+  ROLES.forEach((r) => loadModels(r.id));
+}
+
+function renderCfgSave() {
+  const box = $('#cfgsave');
+  if (!box) return;
+  const n = A.cfg.index_documents == null ? 'des' : A.cfg.index_documents;
+  paint(box, [
+    A.cfgConfirm ? h('div', {class: 'confirm'},
+      h('p', {text: 'L’index contient ' + n + ' document(s). Changer l’embedding le rend illisible : il faudra réindexer tous les documents.'}),
+      h('div', {class: 'btns'}, btn('Réindexer et enregistrer', 'act', () => saveConfig(true), {disabled: A.cfgBusy}),
+        btn('Annuler', 'ghost', () => { A.cfgConfirm = false; renderCfgSave(); })))
+      : h('div', {class: 'btns'}, btn(A.cfgBusy ? 'Enregistrement…' : 'Enregistrer et appliquer', 'act', () => saveConfig(false), {disabled: A.cfgBusy})),
+    h('p', {class: 'help', text: 'LightRAG redémarre avec les nouveaux réglages. Éviter de le faire pendant le traitement d’un document.'}),
+    msgEl(A.cfgMsg)]);
+}
+
+function provRename(i, name) {
   // Met à jour les menus des rôles sans redessiner la page (le champ garde le curseur).
-  CFG.providers[i].name = name;
-  document.querySelectorAll('#config select').forEach(sel => {
+  A.cfg.providers[i].name = name;
+  document.querySelectorAll('#modeles select').forEach((sel) => {
     if (sel.options[i]) sel.options[i].textContent = name || 'sans nom'; });
 }
-function provAdd(){ CFG.providers.push({name:'', url:'', key:''}); renderConfig(); }
-function provRemove(i){
-  const used = ROLES.filter(r => CFG.roles[r.id].pi === i).map(r => r.title);
-  if (used.length){ alert('Ce fournisseur sert encore à : '+used.join(', ')+'. Choisir un autre fournisseur pour ce rôle avant de le retirer.'); return; }
-  CFG.providers.splice(i, 1);
-  ROLES.forEach(r => { if (CFG.roles[r.id].pi > i) CFG.roles[r.id].pi--; });
+function provAdd() { A.cfg.providers.push({name: '', url: '', key: ''}); renderConfig(); }
+function provRemove(i) {
+  const used = ROLES.filter((r) => A.cfg.roles[r.id].pi === i).map((r) => r.title);
+  if (used.length) {
+    A.cfgMsg = {ok: false, text: 'Ce fournisseur sert encore à : ' + used.join(', ') + '. Choisir un autre fournisseur pour ce rôle avant de le retirer.'};
+    renderCfgSave(); return;
+  }
+  A.cfg.providers.splice(i, 1);
+  ROLES.forEach((r) => { if (A.cfg.roles[r.id].pi > i) A.cfg.roles[r.id].pi--; });
   renderConfig();
 }
-function roleProvider(role, value){ CFG.roles[role].pi = Number(value); loadModels(role); }
+function roleProvider(role, value) { A.cfg.roles[role].pi = Number(value); loadModels(role); }
 
-async function loadModels(role){
-  const def = ROLES.find(r => r.id === role), p = CFG.providers[CFG.roles[role].pi] || {};
-  const hint = $('#hint_'+role), list = $('#dl_'+role);
+async function loadModels(role) {
+  const def = ROLES.find((r) => r.id === role), p = A.cfg.providers[A.cfg.roles[role].pi] || {};
+  const hint = $('#hint_' + role), list = $('#dl_' + role);
   if (!hint || !list) return;
-  list.innerHTML = '';
-  if (!p.id){ hint.textContent = "Fournisseur pas encore enregistré : coller le nom du modèle, sa liste s'affichera après l'enregistrement."; return; }
-  const key = p.id+'|'+def.kind;
+  list.replaceChildren();
+  if (!p.id) { hint.textContent = 'Fournisseur pas encore enregistré : coller le nom du modèle, la liste s’affichera après l’enregistrement.'; return; }
+  const key = p.id + '|' + def.kind;
   hint.textContent = 'Chargement de la liste des modèles…';
   try {
-    if (!MODELS[key]) MODELS[key] = (await api('/providers/'+encodeURIComponent(p.id)+'/models?kind='+def.kind)).models;
-    if (CFG.providers[CFG.roles[role].pi] !== p) return;   // le choix a changé entre-temps
-    list.innerHTML = MODELS[key].map(m => `<option value="${esc(m)}"></option>`).join('');
-    hint.textContent = MODELS[key].length+' modèles proposés, par ordre alphabétique. Choisir dans la liste ou coller un nom.';
-  } catch(e){ hint.textContent = e.message+' Coller le nom du modèle.'; }
+    if (!A.models[key]) A.models[key] = (await api('/providers/' + encodeURIComponent(p.id) + '/models?kind=' + def.kind)).models;
+    if (A.cfg.providers[A.cfg.roles[role].pi] !== p) return;   // le choix a changé entre-temps
+    list.replaceChildren(...A.models[key].map((m) => h('option', {value: m})));
+    hint.textContent = A.models[key].length + ' modèles proposés. Choisir dans la liste ou coller un nom.';
+  } catch (e) { hint.textContent = e.message + ' Coller le nom du modèle.'; }
 }
 
-async function saveConfig(){
-  const msg = $('#cfgmsg'), btn = $('#cfgsave');
-  const body = {providers: CFG.providers.map(p => ({id:p.id, name:p.name, url:p.url, key:p.key})), roles:{}};
-  ROLES.forEach(r => { const x = CFG.roles[r.id];
-    body.roles[r.id] = {provider: provRef(x.pi), model: String(x.model||'').trim()};
-    if (r.id === 'embedding') body.roles[r.id].dim = String(x.dim ?? '').trim(); });
-  if (JSON.stringify(cfgEmbedding()) !== CFG_ORIG && CFG.index_documents !== 0){
-    const n = CFG.index_documents == null ? 'des' : CFG.index_documents;
-    if (!confirm("L'index contient "+n+" document(s). Changer l'embedding le rend illisible : il faudra réindexer tous les documents. Continuer ?")) return;
+async function saveConfig(confirmed) {
+  const C = A.cfg;
+  const body = {providers: C.providers.map((p) => ({id: p.id, name: p.name, url: p.url, key: p.key})), roles: {}};
+  ROLES.forEach((r) => { const x = C.roles[r.id];
+    body.roles[r.id] = {provider: provRef(x.pi), model: String(x.model || '').trim()};
+    if (r.id === 'embedding') body.roles[r.id].dim = String(x.dim == null ? '' : x.dim).trim(); });
+  if (JSON.stringify(cfgEmbedding()) !== A.cfgOrig && C.index_documents !== 0) {
+    if (!confirmed) { A.cfgConfirm = true; A.cfgMsg = null; renderCfgSave(); return; }
     body.confirm_reindex = true;
   }
-  btn.disabled = true; msg.className = 'msg dim'; msg.textContent = 'Enregistrement…';
+  A.cfgBusy = true; A.cfgConfirm = false; A.cfgMsg = null; renderCfgSave();
   try {
-    const r = await api('/config', {method:'POST', body: JSON.stringify(body)});
-    MODELS = {}; cfgAdopt(r.config); renderConfig();
-    $('#cfgmsg').textContent = 'Enregistré.' + (r.lightrag_restarted ? ' LightRAG a redémarré avec ces réglages.' : '');
-    $('#cfgmsg').className = 'msg ok';
-  } catch(e){
-    btn.disabled = false; msg.textContent = 'Non enregistré : '+e.message; msg.className = 'msg ko';
+    const r = await api('/config', {method: 'POST', body: body});
+    A.models = {}; cfgAdopt(r.config);
+    A.cfgMsg = {ok: true, text: 'Enregistré.' + (r.lightrag_restarted ? ' LightRAG a redémarré avec ces réglages.' : '')};
+    A.cfgBusy = false;
+    renderConfig();
+  } catch (e) {
+    A.cfgBusy = false;
+    A.cfgMsg = {ok: false, text: 'Non enregistré : ' + e.message};
+    renderCfgSave();
   }
 }
 
-/* ---------------- services ---------------- */
-async function loadServices(){
-  const s = await api('/status');
-  $('#services').innerHTML = '<div class="card"><h2>Redémarrer un service</h2>' +
-    s.containers.map(c => `<div class="row"><span class="grow">${esc(c.name)}</span>
-      <span class="dim" style="font-size:12px">${esc(c.status)}</span>
-      <button class="ghost" onclick="restart('${esc(c.name.replace('brain-',''))}')">↻</button>
-    </div>`).join('') + '</div><div id="svcmsg" class="msg"></div>';
-}
-async function restart(name){
-  if (!confirm('Redémarrer '+name+' ?')) return;
-  try { await api('/services/'+name+'/restart',{method:'POST'});
-    $('#svcmsg').textContent = name+' redémarré.'; $('#svcmsg').className='msg ok';
-    loadServices();
-  } catch(e){ $('#svcmsg').textContent = 'Erreur : '+e.message;
-    $('#svcmsg').className='msg ko'; }
-}
-
-/* ---------------- liens ---------------- */
-function loadLiens(){
-  // L'adresse tapée dans le navigateur, pas BRAIN_HOST : les liens marchent
-  // aussi quand on atteint la box par son IP (mDNS bloqué sur le réseau).
-  const h = location.hostname;
-  $('#liens').innerHTML = `<div class="card"><h2>Accès rapides</h2>
-    <div class="links">
-      <a href="http://${h}/" target="_blank">Documents : déposer, suivre, retirer</a>
-      <a href="http://${h}:3001" target="_blank">Forgejo — forge (3001)</a>
-      <a href="http://${h}:8767" target="_blank">LightRAG — mémoire (8767)</a>
-    </div>
-    <div class="msg dim">L'interface LightRAG dédiée du projet coeos-brain
-    arrivera plus tard (handoff à venir).</div></div>
-    <div class="card" id="pincard"><h2>Bouton du navigateur</h2>
-      <p class="dim">Chargement…</p></div>
-    <div class="card" id="obscard"><h2>Obsidian</h2>
-      <p class="dim">Chargement…</p></div>
-    <div class="card"><h2>Sessions Claude Code</h2>
-      <div class="row"><span class="grow">Pour que chaque session Claude Code laisse seule son résumé dans le journal de la box.</span></div>
-      <ol class="steps">
-        <li>Dans le Terminal de l'ordinateur où tourne Claude Code, une fois :
-          <code class="cmd">curl -fsS http://${h}/install/claude-code | python3 -</code></li>
-        <li>Fermer et rouvrir les sessions Claude Code en cours.</li>
-      </ol>
-      <div class="msg dim">À la fin d'une session et avant chaque compaction, la fin de la conversation part vers la box, qui la résume avec le modèle de texte réglé dans Clés &amp; modèles. Pour retirer : la même commande suivie de <code>--uninstall</code>.</div></div>`;
-  loadPin();
-  loadObsidian();
-}
-/* Le vault se lit dans Obsidian depuis un clone du dépôt de la forge. */
-async function loadObsidian(){
-  const card = $('#obscard');
-  if (!card) return;
-  let s;
-  try { s = await api('/status'); }
-  catch(e){
-    card.innerHTML = `<h2>Obsidian</h2><div class="msg ko">Indisponible : ${esc(e.message)}</div>`;
-    return;
-  }
-  const url = `http://${location.hostname}:3001/${s.brain_user||'utilisateur'}/${s.vault_repo||'shared-memory'}.git`;
-  card.innerHTML = `<h2>Obsidian</h2>
-    <div class="row"><span class="grow">Pour lire les notes, le journal et les documents de la box dans Obsidian, sur votre ordinateur.</span></div>
-    <ol class="steps">
-      <li>Dans le Terminal, copier le vault, une fois :
-        <code class="cmd">git clone ${esc(url)} ~/Memoire</code>
-        L'identifiant et le mot de passe demandés sont ceux de la forge.</li>
-      <li>Dans Obsidian : « Ouvrir un dossier comme coffre », choisir le dossier <code>Memoire</code>.</li>
-      <li>Pour qu'il se mette à jour seul : installer l'extension communautaire « Git », puis régler
-        « Pull on startup » et « Auto pull interval (minutes) ».</li>
-    </ol>
-    <div class="msg dim">La box écrit, Obsidian lit : une note modifiée sur l'ordinateur ne remonte pas à la box.</div>`;
-}
-
-/* ---------------- bouton du navigateur ---------------- */
+/* ================= Raccourcis ================= */
 // Le favori ouvre une petite fenêtre de la box et lui remet la page telle que
 // le navigateur la voit. BASE est l'adresse tapée ici, comme pour les liens.
-function pinCode(base, token){
-  return "(function(){var B='"+base+"',K='"+token+"',d=document,u=location.href," +
+function pinCode(base, token) {
+  return "(function(){var B='" + base + "',K='" + token + "',d=document,u=location.href," +
     "w=window.open(B+'/clip?url='+encodeURIComponent(u)+'&title='+encodeURIComponent(d.title)+'#'+K,'coeos_clip','width=440,height=280');" +
-    "if(!w){alert('La fen\u00eatre de la box est bloqu\u00e9e : autoriser les fen\u00eatres surgissantes pour ce site, puis recommencer.');return}" +
+    "if(!w){alert('La fenêtre de la box est bloquée : autoriser les fenêtres surgissantes pour ce site, puis recommencer.');return}" +
     "function h(e){if(e.source!==w||e.origin!==B||e.data!=='coeos-clip-ready')return;" +
     "removeEventListener('message',h);" +
     "var t=(d.contentType||'text/html').indexOf('html')<0?'':d.documentElement.outerHTML;" +
     "w.postMessage({type:'coeos-clip',url:u,title:d.title,html:t},B)}" +
     "addEventListener('message',h)})()";
 }
-async function loadPin(renew){
-  const card = $('#pincard');
-  if (!card) return;
-  let token;
-  try { token = (await api(renew ? '/pin/reset' : '/pin', renew ? {method:'POST'} : {})).token; }
-  catch(e){
-    card.innerHTML = `<h2>Bouton du navigateur</h2><div class="msg ko">Bouton indisponible : ${esc(e.message)}</div>
-      <button class="ghost" onclick="loadPin()" style="margin-top:10px">Réessayer</button>`;
-    return;
-  }
-  const href = 'javascript:' + encodeURIComponent(pinCode('http://'+location.hostname, token));
-  card.innerHTML = `<h2>Bouton du navigateur</h2>
-    <div class="row"><span class="grow">Pour garder en mémoire la page web que vous consultez, d'un clic.</span>
-      <a class="pin" href="${esc(href)}" title="À faire glisser dans la barre de favoris"
-         onclick="alert('Faire glisser ce bouton dans la barre de favoris du navigateur, puis cliquer dessus depuis la page à garder.');return false">Mémoriser</a></div>
-    <ol class="steps">
-      <li>Afficher la barre de favoris du navigateur.</li>
-      <li>Y faire glisser le bouton « Mémoriser » ci-dessus.</li>
-      <li>Sur une page à garder, cliquer sur ce favori : une petite fenêtre confirme, puis se ferme.</li>
-    </ol>
-    <div class="msg dim">La page part vers la box telle que vous la voyez, y compris derrière une connexion. Rien ne sort de votre réseau à cette étape.</div>
-    <div class="row" style="margin-top:8px"><span class="grow dim" style="font-size:12px">Régénérer désactive les boutons déjà installés.</span>
-      <button class="ghost" onclick="pinRenew()">Régénérer</button></div>
-    ${renew ? '<div class="msg ok">Nouveau bouton prêt : remplacer l’ancien favori par celui-ci.</div>' : ''}`;
-}
-function pinRenew(){
-  if (confirm('Régénérer le bouton ? Les favoris « Mémoriser » déjà installés cesseront de fonctionner.')) loadPin(true);
+async function loadPin(renew) {
+  try {
+    A.pin = (await api(renew ? '/pin/reset' : '/pin', renew ? {method: 'POST'} : {})).token;
+    A.pinErr = ''; A.pinRenewed = !!renew;
+  } catch (e) { A.pinErr = e.message; }
+  A.pinConfirm = false;
+  renderLiens();
 }
 
-document.querySelectorAll('#tabs button').forEach(b => b.onclick = () => {
-  document.querySelectorAll('#tabs button').forEach(x => x.classList.remove('on'));
-  document.querySelectorAll('main section').forEach(x => x.classList.remove('on'));
-  b.classList.add('on');
-  $('#'+b.dataset.tab).classList.add('on');
-});
-function loadAll(){ loadEtat().catch(()=>{}); loadWifi().catch(()=>{});
-  loadConfig().catch(()=>{}); loadServices().catch(()=>{}); loadLiens();
-  loadUpdate(); }
-loadAll(); setInterval(loadEtat, 30000);
+function renderLiens() {
+  let pin;
+  if (A.pinErr) {
+    pin = [h('p', {class: 'msg ko', text: 'Bouton indisponible : ' + A.pinErr}), h('div', {class: 'btns'}, btn('Réessayer', 'ghost', () => loadPin()))];
+  } else if (!A.pin) {
+    pin = [h('p', {class: 'msg dim', text: 'Préparation du bouton…'})];
+  } else {
+    const href = 'javascript:' + encodeURIComponent(pinCode('http://' + HOST, A.pin));
+    pin = [
+      h('p', {class: 'lead', text: 'Pour garder en mémoire la page web que vous consultez, d’un clic.'}),
+      h('div', {class: 'btns'},
+        h('a', {class: 'btn act pin', href: href, title: 'À faire glisser dans la barre de favoris',
+                on: {click: (e) => { e.preventDefault(); A.pinHint = true; renderLiens(); }}}, 'Mémoriser')),
+      A.pinHint ? h('p', {class: 'msg ok', text: 'Ce bouton ne se clique pas ici : le faire glisser dans la barre de favoris du navigateur.'}) : null,
+      h('ol', {class: 'steps'},
+        h('li', {text: 'Afficher la barre de favoris du navigateur.'}),
+        h('li', {text: 'Y faire glisser le bouton « Mémoriser » ci-dessus.'}),
+        h('li', {text: 'Sur une page à garder, cliquer sur ce favori : une petite fenêtre confirme, puis se ferme.'})),
+      h('p', {class: 'help', text: 'La page part vers la box telle que vous la voyez, y compris derrière une connexion. Rien ne sort de votre réseau.'}),
+      A.pinConfirm
+        ? h('div', {class: 'confirm'}, h('p', {text: 'Régénérer le bouton ? Les favoris « Mémoriser » déjà installés cesseront de fonctionner.'}),
+            h('div', {class: 'btns'}, btn('Régénérer', 'ghost danger', () => loadPin(true)), btn('Annuler', 'ghost', () => { A.pinConfirm = false; renderLiens(); })))
+        : h('div', {class: 'btns'}, btn('Régénérer le bouton', 'ghost small', () => { A.pinConfirm = true; renderLiens(); })),
+      A.pinRenewed ? h('p', {class: 'msg ok', text: 'Nouveau bouton prêt : remplacer l’ancien favori par celui-ci.'}) : null,
+    ];
+  }
+  const s = A.status;
+  const url = 'http://' + HOST + ':3001/' + ((s && s.brain_user) || 'utilisateur') + '/' + ((s && s.vault_repo) || 'shared-memory') + '.git';
+  paint($('#liens'), [
+    h('section', {class: 'plate'}, h('h2', {text: 'Bouton du navigateur'}), ...pin),
+    h('section', {class: 'plate'}, h('h2', {text: 'Obsidian'}),
+      h('p', {class: 'lead', text: 'Pour lire les notes, le journal et les documents de la box dans Obsidian, sur votre ordinateur.'}),
+      h('ol', {class: 'steps'},
+        h('li', {}, 'Dans le Terminal, copier le vault, une fois :', h('code', {class: 'cmd', text: 'git clone ' + url + ' ~/Memoire'}),
+          'L’identifiant et le mot de passe demandés sont ceux de la forge.'),
+        h('li', {}, 'Dans Obsidian : « Ouvrir un dossier comme coffre », choisir le dossier ', h('code', {text: 'Memoire'}), '.'),
+        h('li', {text: 'Pour qu’il se mette à jour seul : installer l’extension communautaire « Git », puis régler « Pull on startup » et « Auto pull interval (minutes) ».'})),
+      h('p', {class: 'help', text: 'La box écrit, Obsidian lit : une note modifiée sur l’ordinateur ne remonte pas à la box.'})),
+    h('section', {class: 'plate'}, h('h2', {text: 'Sessions Claude Code'}),
+      h('p', {class: 'lead', text: 'Pour que chaque session Claude Code laisse seule son résumé dans le journal de la box.'}),
+      h('ol', {class: 'steps'},
+        h('li', {}, 'Dans le Terminal de l’ordinateur où tourne Claude Code, une fois :',
+          h('code', {class: 'cmd', text: 'curl -fsS http://' + HOST + '/install/claude-code | python3 -'})),
+        h('li', {text: 'Fermer et rouvrir les sessions Claude Code en cours.'})),
+      h('p', {class: 'help'}, 'Pour retirer : la même commande suivie de ', h('code', {text: '--uninstall'}), '.')),
+    h('section', {class: 'plate'}, h('h2', {text: 'Accès directs'}),
+      h('div', {class: 'links'},
+        h('a', {class: 'btn ghost', href: 'http://' + HOST + '/', text: 'Page de la mémoire'}),
+        h('a', {class: 'btn ghost', href: 'http://' + HOST + ':3001', target: '_blank', rel: 'noopener', text: 'Forge (Forgejo)'}),
+        h('a', {class: 'btn ghost', href: 'http://' + HOST + ':8767', target: '_blank', rel: 'noopener', text: 'LightRAG'}))),
+  ]);
+}
+
+/* ================= Services ================= */
+function renderServices() {
+  const s = A.status;
+  if (!s) { paint($('#avance'), [h('section', {class: 'plate'}, h('p', {class: 'msg dim', text: A.statusErr || 'Lecture des services…'}))]); return; }
+  const rows = s.containers.map((c) => {
+    const x = svcInfo(c);
+    const short = c.name.replace(/^brain-/, '');
+    const can = RESTARTABLE.includes(short);
+    let end;
+    if (A.svcConfirm === short) {
+      end = h('div', {class: 'confirm'},
+        h('p', {text: short === 'lightrag'
+          ? 'Redémarrer le moteur de recherche ? Un document en cours de traitement serait interrompu : attendre que la liste « En cours » soit vide.'
+          : 'Redémarrer « ' + x.label + ' » ? Il est indisponible quelques secondes.'}),
+        h('div', {class: 'btns'}, btn('Redémarrer', 'act', () => restart(short), {disabled: A.svcBusy === short}),
+          btn('Annuler', 'ghost', () => { A.svcConfirm = null; renderServices(); })));
+    } else {
+      end = can ? btn(A.svcBusy === short ? 'Redémarrage…' : 'Redémarrer', 'ghost small', () => { A.svcConfirm = short; A.svcMsg = null; renderServices(); },
+                      {disabled: !!A.svcBusy}) : null;
+    }
+    return h('li', {class: 'row'},
+      h('div', {class: 'grow'}, h('div', {class: 'name', text: x.label}), h('div', {class: 'sub', text: (x.tech ? x.tech + ' · ' : '') + x.raw})),
+      h('span', {class: 'pill ' + x.pill[0], text: x.pill[1]}), end);
+  });
+  paint($('#avance'), [h('section', {class: 'plate'}, h('h2', {text: 'Redémarrer un service'}),
+    h('p', {class: 'lead', text: 'À n’utiliser que si un service ne répond plus. Les autres réglages n’en ont pas besoin.'}),
+    msgEl(A.svcMsg), h('ul', {class: 'list'}, rows))]);
+}
+async function restart(name) {
+  A.svcBusy = name; renderServices();
+  try { await api('/services/' + name + '/restart', {method: 'POST'}); A.svcMsg = {ok: true, text: '« ' + name + ' » a redémarré.'}; }
+  catch (e) { A.svcMsg = {ok: false, text: 'Redémarrage impossible : ' + e.message}; }
+  A.svcBusy = null; A.svcConfirm = null;
+  loadStatus().then(renderServices);
+}
+
+/* ================= Onglets ================= */
+const LOADERS = {wifi: () => { loadWifi(); if (!A.scan) loadScan(); }, modeles: () => { if (!A.cfg) loadConfig(); },
+                 liens: () => { renderLiens(); if (!A.pin) loadPin(); }, avance: renderServices};
+function showTab(tab, push) {
+  if (!document.getElementById(tab)) tab = 'etat';
+  A.tab = tab;
+  document.querySelectorAll('#tabs .tab').forEach((b) => b.setAttribute('aria-selected', String(b.dataset.tab === tab)));
+  document.querySelectorAll('main .panel').forEach((p) => { p.hidden = p.id !== tab; });
+  if (push !== false) history.replaceState(null, '', tab === 'etat' ? location.pathname : '#' + tab);
+  if (LOADERS[tab]) LOADERS[tab]();
+}
+
+function saveToken() {
+  A.token = $('#token').value.trim();
+  try { localStorage.setItem('brain-token', A.token); } catch (e) { /* sans stockage */ }
+  $('#tokenmsg').className = 'msg';
+  $('#tokenmsg').textContent = '';
+  loadAll();
+}
+
+function loadAll() {
+  loadStatus();
+  loadUpdate();
+  if (A.tab !== 'etat' && LOADERS[A.tab]) LOADERS[A.tab]();
+}
+
+function init() {
+  $('#host').textContent = HOST;
+  $('#home').href = 'http://' + HOST + '/';
+  try { A.token = localStorage.getItem('brain-token') || ''; } catch (e) { A.token = ''; }
+  $('#token').value = A.token;
+  $('#tokensave').addEventListener('click', saveToken);
+  $('#token').addEventListener('keydown', (e) => { if (e.key === 'Enter') saveToken(); });
+  fetch('/api/ping').then((r) => r.json()).then((p) => {
+    if (p.auth === 'open') { $('#tokenbar').hidden = true; A.token = ''; }
+    else if (!A.token) $('#tokenbar').hidden = false;
+  }).catch(() => {});
+  document.querySelectorAll('#tabs .tab').forEach((b) => b.addEventListener('click', () => showTab(b.dataset.tab)));
+  window.addEventListener('hashchange', () => showTab((location.hash || '').slice(1) || 'etat', false));
+  renderEtat();
+  renderUpdate();
+  showTab((location.hash || '').slice(1) || 'etat', false);
+  loadStatus();
+  loadUpdate();
+  setInterval(loadStatus, 30000);
+}
+init();
+})();
 </script>
 </body>
 </html>

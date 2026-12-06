@@ -677,7 +677,7 @@ function statusOf() {
                    : 'Vous pouvez continuer : la box travaille en arrière-plan.'];
   }
   if (failed) return ['warn', failed === 1 ? 'Un document n’a pas pu être lu' : failed + ' documents n’ont pas pu être lus',
-                      'Les retrouver dans la liste : « Relancer » ou « Retirer ».'];
+                      'Les retrouver dans la liste : « Relancer » ou « Retirer ».'];
   if (vault && vault.state === 'error') return ['warn', 'Les notes ne partent plus vers Obsidian', 'Le détail est dans les réglages, onglet État.'];
   return ['ok', 'Tout va bien', done ? plural(done, 'document en mémoire.', 'documents en mémoire.')
                                      : 'La mémoire est vide : ajouter un premier document.'];
@@ -805,8 +805,8 @@ function renderList() {
   if (empty) {
     el.empty.replaceChildren(...(countOf(FILTERS[0].statuses) === 0
       ? [h('b', {text: 'Aucun document pour l’instant'}),
-         'Ajouter un fichier, une photo, une page web ou un texte avec les touches « Ajouter à la mémoire ».']
-      : [h('b', {text: 'Aucun document dans cet état'}), 'Choisir « Tous » pour revoir toute la liste.']));
+         'Ajouter un fichier, une photo, une page web ou un texte avec les touches « Ajouter à la mémoire ».']
+      : [h('b', {text: 'Aucun document dans cet état'}), 'Choisir « Tous » pour revoir toute la liste.']));
   }
   if (S.focusId) {
     const id = S.focusId;
@@ -981,7 +981,7 @@ function enqueueFiles(list) {
   pump();
 }
 
-// Une adresse saisie sans http(s) (« lemonde.fr/article ») est complétée en https.
+// Une adresse saisie sans http(s) (« lemonde.fr/article ») est complétée en https.
 function asUrl(s) {
   if (/^https?:\/\/\S+$/i.test(s)) return s;
   if (/^[a-z0-9-]+(\.[a-z0-9-]+)+(\/\S*)?$/i.test(s)) return 'https://' + s;
@@ -1260,10 +1260,10 @@ function showSearch(q, res) {
   if (!notes.length && !passages.length) {
     el.results.replaceChildren();
     el.results.hidden = true;
-    searchMsg('Aucun résultat pour « ' + q + ' ». Essayer d’autres mots, plus simples.', 'dim');
+    searchMsg('Aucun résultat pour « ' + q + ' ». Essayer d’autres mots, plus simples.', 'dim');
   } else {
     const n = notes.length + passages.length;
-    searchMsg(plural(n, 'résultat', 'résultats') + ' pour « ' + q + ' ». Ouvrir un titre pour le lire.', 'dim');
+    searchMsg(plural(n, 'résultat', 'résultats') + ' pour « ' + q + ' ». Ouvrir un titre pour le lire.', 'dim');
     renderResults(passages, notes);
   }
   syncClear();
@@ -1791,7 +1791,7 @@ function init() {
   });
 
   // Coller hors d'un champ : un fichier ou une image part tout de suite ; une adresse ou
-  // un texte ouvre le bon champ, rempli, et attend « Mémoriser ».
+  // un texte ouvre le bon champ, rempli, et attend « Mémoriser ».
   document.addEventListener('paste', (e) => {
     if (inField(e.target) || el.reader.open || !e.clipboardData) return;
     const files = e.clipboardData.files;
@@ -1815,7 +1815,7 @@ function init() {
       S.focusRole = 'retirer';
       renderList();
     }
-    // « / » place le curseur dans la recherche, comme sur la plupart des sites.
+    // « / » place le curseur dans la recherche, comme sur la plupart des sites.
     if (e.key === '/' && !inField(e.target) && !el.reader.open && !e.metaKey && !e.ctrlKey) {
       e.preventDefault();
       el.q.focus();
