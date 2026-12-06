@@ -34,7 +34,7 @@ class AdminPageStaticTest(unittest.TestCase):
         for route in ("'/status'", "'/update'", "'/update/check'", "'/update/apply'",
                       "'/wifi/status'", "'/wifi/scan'", "'/wifi/connect'", "'/wifi/disconnect'",
                       "'/wifi/connections/'", "'/hotspot'", "'/config'", "'/providers/'",
-                      "'/pin'", "'/pin/reset'", "'/services/'", "/api/ping"):
+                      "'/pin'", "'/pin/reset'", "'/services/'", "/api/ping", "'/actu'"):
             self.assertIn(route, self.html, route)
 
     def test_six_rubriques(self):

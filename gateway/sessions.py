@@ -289,14 +289,15 @@ def _detail_of_http_error(exc: urllib.error.HTTPError, secret: str) -> str:
 
 
 def ask_llm(prompt: str, *, system: str | None = None, max_tokens: int = 4000,
-            label: str = "résumé") -> str:
+            label: str = "résumé", target: dict | None = None) -> str:
     """Une requete de chat au modele de texte de la box, avec ses essais.
 
     `system` (optionnel) part en message de systeme. `label` est le prefixe des
-    messages d erreur. Sans arguments nommes, la requete est celle du resume.
+    messages d erreur. `target` (url, model, key) remplace le modele de texte de
+    la box. Sans arguments nommes, la requete est celle du resume.
     La cle d acces n apparait jamais dans un message d erreur.
     """
-    target = config.llm()
+    target = target or config.llm()
     url = target.get("url") or ""
     model = target.get("model") or ""
     if not url or not model:

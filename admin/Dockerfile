@@ -18,7 +18,7 @@ COPY --from=dockercli /usr/local/libexec/docker/cli-plugins /usr/local/libexec/d
 RUN pip install --no-cache-dir fastapi "uvicorn[standard]"
 
 ENV PYTHONDONTWRITEBYTECODE=1
-COPY app.py update.py providers.py hotspot.py /app/
+COPY app.py update.py providers.py hotspot.py actu.py /app/
 COPY tests /app/tests
 COPY static /app/static
 EXPOSE 8080

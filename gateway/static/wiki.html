@@ -312,6 +312,28 @@ html[data-theme="tetraox"] .md { font-size:17px; }
   .brand .logo { height:22px; }
 }
 
+/* ---- Actualités ---- */
+.actu-head p { margin:0; color:var(--dim); }
+.actu-tools { display:flex; flex-wrap:wrap; gap:8px; align-items:center; margin:18px 0 6px; }
+.chip-btn { min-height:36px; padding:0 14px; border-radius:var(--r-btn); border:1px solid var(--line-2);
+            background:transparent; font-size:13.5px; font-weight:600; color:var(--txt); }
+.chip-btn[aria-pressed="true"] { background:var(--accent); border-color:var(--accent); color:var(--on-accent); }
+.chip-btn span { font-weight:500; opacity:.7; margin-left:4px; }
+.actu-day { font-size:calc(19px * var(--display-scale)); margin:28px 0 8px; }
+.news { list-style:none; margin:0; padding:0; display:grid; gap:10px; }
+.news > li { background:var(--surface); border:1px solid var(--line); border-radius:var(--r-card); padding:16px 18px;
+             display:grid; gap:6px; }
+.news .k { font-size:12.5px; color:var(--faint); }
+.news .t { font-weight:650; color:var(--head); text-decoration:none; font-size:17px; line-height:1.3; }
+.news .t:hover { color:var(--accent-txt); }
+.news .s { margin:0; max-width:75ch; }
+.news .s.wait { color:var(--dim); font-style:italic; }
+.news .acts { display:flex; flex-wrap:wrap; gap:8px; margin-top:4px; }
+.news .acts .btn { min-height:36px; font-size:13px; }
+.news .acts .btn[disabled] { opacity:.6; cursor:default; }
+.actu-note { font-size:13px; color:var(--dim); margin:10px 0 0; }
+.teaser .news > li { padding:14px 16px; }
+
 /* ---- Thème CoeOS : composants ---- */
 html[data-theme="coeos"] ::selection { background:rgba(84,195,233,.35); }
 html[data-theme="coeos"] :focus-visible { outline-color:var(--cyan); outline-offset:3px; }
@@ -397,6 +419,17 @@ html[data-theme="coeos"] .hit .t { font:400 20px/1.25 var(--font-display); }
 html[data-theme="coeos"] .results h2 { margin-top:30px; }
 html[data-theme="coeos"] .state { background:transparent; }
 html[data-theme="coeos"] .skel { background:var(--paper-soft); }
+html[data-theme="coeos"] .chip-btn { font:500 11px var(--mono); letter-spacing:.14em; text-transform:uppercase; border-color:rgba(16,17,18,.2); }
+html[data-theme="coeos"] .chip-btn[aria-pressed="true"] { background:var(--head); border-color:var(--head); color:#f2eee6; }
+html[data-theme="coeos"] .actu-day { font-style:italic; color:var(--accent); }
+html[data-theme="coeos"] .news { gap:0; border-top:1px solid var(--line); }
+html[data-theme="coeos"] .news > li { background:none; border:0; border-bottom:1px solid var(--line); border-radius:0; padding:18px 0 20px; }
+html[data-theme="coeos"] .news .k { font:500 10.5px var(--mono); letter-spacing:.16em; text-transform:uppercase; }
+html[data-theme="coeos"] .news .t { font:400 22px/1.22 var(--font-display); letter-spacing:-.01em; }
+html[data-theme="coeos"] .news .t:hover { color:var(--accent); }
+html[data-theme="coeos"] .news .s { font-size:16px; line-height:1.65; }
+html[data-theme="tetraox"] .actu-day, html[data-theme="tetraox"] .news .t { font-family:var(--font-display); font-weight:400; letter-spacing:.02em; }
+html[data-theme="tetraox"] .news .t { font-size:23px; color:var(--accent); }
 @media (max-width:900px) {
   html[data-theme="coeos"] .side { background:var(--bg); border-width:0 1px 0 0; padding-left:14px; }
 }
@@ -434,6 +467,8 @@ html[data-theme="coeos"] .skel { background:var(--paper-soft); }
     <div class="out">
       <button type="button" class="btn" id="menu-btn" aria-controls="side" aria-expanded="false" aria-label="Pages">
         <svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6l16 0"/><path d="M4 12l16 0"/><path d="M4 18l16 0"/></svg><span class="lbl">Pages</span></button>
+      <a class="btn" href="#/actu" id="actu-link" aria-label="Actualités" hidden>
+        <svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M16 6h3a1 1 0 0 1 1 1v11a2 2 0 0 1 -4 0v-13a1 1 0 0 0 -1 -1h-10a1 1 0 0 0 -1 1v12a3 3 0 0 0 3 3h11"/><path d="M8 8l4 0"/><path d="M8 12l4 0"/><path d="M8 16l4 0"/></svg><span class="lbl">Actu</span></a>
       <a class="btn" href="/" id="home-link" aria-label="Retour à la mémoire">
         <svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12l-2 0l9 -9l9 9l-2 0"/><path d="M5 12v7a2 2 0 0 0 2 2h10a2 2 0 0 0 2 -2v-7"/><path d="M9 21v-6a2 2 0 0 1 2 -2h2a2 2 0 0 1 2 2v6"/></svg><span class="lbl">Mémoire</span></a>
     </div>
@@ -469,10 +504,10 @@ const HEADINGS = {'key points': 'L’essentiel', 'details': 'En détail', 'relat
                   'follow-up questions': 'Questions ouvertes'};
 
 const S = {token: '', pages: [], byPath: new Map(), loaded: false, error: '', route: null,
-           seq: 0, sugg: [], active: -1};
+           seq: 0, sugg: [], active: -1, actu: null, actuSource: ''};
 const el = {view: $('#view'), nav: $('#nav'), count: $('#count'), filter: $('#filter'), q: $('#q'),
             suggest: $('#suggest'), side: $('#side'), scrim: $('#scrim'), menu: $('#menu-btn'),
-            close: $('#close-side'), brand: $('#brand'), mark: $('#mark')};
+            close: $('#close-side'), brand: $('#brand'), mark: $('#mark'), actuLink: $('#actu-link')};
 
 // Construction : aucun HTML brut, seulement des noeuds et du texte.
 function h(tag, attrs, ...kids) {
@@ -516,11 +551,11 @@ function kindOf(path) {
   return 'Document';
 }
 
-async function call(path) {
+async function call(path, method) {
   const headers = {};
   if (S.token) headers['X-Admin-Token'] = S.token;
   let r, text;
-  try { r = await fetch(path, {headers: headers, cache: 'no-store'}); text = await r.text(); }
+  try { r = await fetch(path, {method: method || 'GET', headers: headers, cache: 'no-store'}); text = await r.text(); }
   catch (e) { return {net: true, status: 0, data: {}}; }
   let data = {};
   try { data = JSON.parse(text) || {}; } catch (e) { data = {}; }
@@ -607,6 +642,7 @@ function parseRoute() {
   const hash = location.hash || '#/';
   let m = /^#\/p\/(.+)$/.exec(hash);
   if (m) { try { return {name: 'page', path: decodeURIComponent(m[1])}; } catch (e) { return {name: 'home'}; } }
+  if (hash === '#/actu') return {name: 'actu'};
   m = /^#\/q\/(.*)$/.exec(hash);
   if (m) { try { return {name: 'search', q: decodeURIComponent(m[1])}; } catch (e) { return {name: 'home'}; } }
   return {name: 'home'};
@@ -626,6 +662,7 @@ async function route() {
   window.scrollTo(0, 0);
   if (S.route.name === 'page') return showPage(S.route.path, seq);
   if (S.route.name === 'search') return showSearch(S.route.q, seq);
+  if (S.route.name === 'actu') return showActu(seq);
   document.title = 'Wiki';
   el.q.value = '';
   if (!S.loaded) await indexReady;
@@ -649,9 +686,11 @@ function showHome() {
       h('div', {class: 'stat'}, h('b', {text: S.pages.length}), h('span', {text: 'pages'})),
       h('div', {class: 'stat'}, h('b', {text: lately}), h('span', {text: 'mises à jour sur 30 jours'})),
       h('div', {class: 'stat'}, h('b', {text: last ? frDate(last.updated) : '?'}), h('span', {text: 'dernière mise à jour'}))) : null);
-  if (!S.pages.length) { show([hero]); return; }
+  const teaser = actuTeaser();
+  if (!S.pages.length) { show([hero, teaser]); return; }
+  let n = teaser ? 3 : 2;
   const cards = h('section', {class: 'section'},
-    eyebrow('Récent', 2),
+    eyebrow('Récent', n++),
     h('h2', {class: 'display', text: 'Mises à jour récentes'}),
     h('div', {class: 'cards'}, recent(RECENT).map((p) => h('a', {class: 'card', href: pageHref(p.path)},
       h('span', {class: 'when', text: 'Mis à jour le ' + frDate(p.updated, true)}),
@@ -660,14 +699,14 @@ function showHome() {
   const groups = new Map();
   for (const p of S.pages) { const L = letterOf(p); if (!groups.has(L)) groups.set(L, []); groups.get(L).push(p); }
   const az = h('section', {class: 'section'},
-    THEME === 'coeos' ? eyebrow('Index', 3) : null,
+    THEME === 'coeos' ? eyebrow('Index', n) : null,
     h('h2', {class: 'display', text: 'Toutes les pages'}),
     h('nav', {class: 'letters', 'aria-label': 'Lettres'}, Array.from(groups.keys()).map((L) =>
       h('a', {href: '#az-' + L, text: L, on: {click: (e) => { e.preventDefault(); const t = document.getElementById('az-' + L); if (t) t.scrollIntoView({behavior: 'smooth'}); }}}))),
     h('div', {class: 'az'}, Array.from(groups.entries()).map(([L, ps]) => h('div', {class: 'az-group', id: 'az-' + L},
       h('h3', {class: 'display', text: L}),
       h('ul', {}, ps.map((p) => h('li', {}, h('a', {href: pageHref(p.path), title: p.summary || null, text: p.title}))))))));
-  show([hero, cards, az]);
+  show([hero, teaser, cards, az]);
 }
 // Étiquette de rubrique : « // Récent » chez Tetraox, « /02 · Récent » chez CoeOS.
 function eyebrow(label, n) {
@@ -944,6 +983,102 @@ function inline(text) {
   return out;
 }
 
+// ---- Actualités : #/actu ----
+function actuDay(iso) {
+  const d = new Date(iso), today = new Date();
+  const key = (x) => x.getFullYear() + '-' + x.getMonth() + '-' + x.getDate();
+  const y = new Date(today.getTime() - 86400000);
+  if (key(d) === key(today)) return 'Aujourd’hui';
+  if (key(d) === key(y)) return 'Hier';
+  const t = d.toLocaleDateString('fr-FR', {weekday: 'long', day: 'numeric', month: 'long'});
+  return t.charAt(0).toUpperCase() + t.slice(1);
+}
+function actuTime(iso) { return new Date(iso).toLocaleTimeString('fr-FR', {hour: '2-digit', minute: '2-digit'}); }
+async function loadActu() {
+  const res = await call('/actu');
+  S.actu = res.status === 200 ? res.data : {enabled: false, items: [], error: failText(res)};
+  el.actuLink.hidden = !S.actu.enabled;
+  return S.actu;
+}
+async function keepItem(item, button) {
+  button.disabled = true;
+  button.textContent = 'Envoi…';
+  const res = await call('/actu/' + encodeURIComponent(item.id) + '/keep', 'POST');
+  if (res.status === 200) { item.kept = true; button.className = 'btn'; button.textContent = 'Dans la mémoire'; return; }
+  button.disabled = false;
+  button.textContent = 'Garder dans la mémoire';
+  button.after(h('span', {class: 'actu-note', text: failText(res)}));
+}
+function newsItem(item, compact) {
+  const keep = h('button', {type: 'button', class: item.kept ? 'btn' : 'btn solid', disabled: item.kept || null,
+    text: item.kept ? 'Dans la mémoire' : 'Garder dans la mémoire'});
+  keep.addEventListener('click', () => keepItem(item, keep));
+  const text = item.summary || item.excerpt;
+  return h('li', {},
+    h('span', {class: 'k', text: item.source + ' · ' + (compact ? actuDay(item.published_at) + ', ' : '') + actuTime(item.published_at)}),
+    h('a', {class: 't', href: item.url, target: '_blank', rel: 'noopener noreferrer', text: item.title,
+            title: item.original_title !== item.title ? item.original_title : null}),
+    text ? h('p', {class: 's', text: compact ? cut(text, 220) : text}) : null,
+    item.waiting ? h('p', {class: 's wait', text: 'Résumé en cours de rédaction…'}) : null,
+    compact ? null : h('div', {class: 'acts'},
+      h('a', {class: 'btn', href: item.url, target: '_blank', rel: 'noopener noreferrer', text: 'Lire l’article'}), keep));
+}
+function actuTeaser() {
+  const A = S.actu;
+  if (!A || !A.enabled || !A.items || !A.items.length) return null;
+  return h('section', {class: 'section teaser'},
+    eyebrow('Actu', 2),
+    h('h2', {class: 'display', text: 'À la une cette semaine'}),
+    h('ul', {class: 'news'}, A.items.slice(0, 3).map((i) => newsItem(i, true))),
+    h('p', {class: 'actu-note'}, h('a', {href: '#/actu', text: 'Toutes les actualités (' + A.items.length + ')'})));
+}
+async function showActu(seq) {
+  document.title = 'Actualités : wiki';
+  el.q.value = '';
+  show([h('div', {class: 'results-head'}, h('span', {class: 'skel w1'}), h('span', {class: 'skel'}), h('span', {class: 'skel w3'}))]);
+  const A = await loadActu();
+  if (seq !== S.seq) return;
+  if (A.error) { show([state('Actualités injoignables', A.error)]); return; }
+  if (!A.enabled) { show([state('Les actualités sont éteintes', 'Les allumer dans les Réglages de la box, rubrique Modèles, avec les adresses des flux à suivre.')]); return; }
+  const sources = new Map();
+  for (const i of A.items) sources.set(i.source, (sources.get(i.source) || 0) + 1);
+  if (S.actuSource && !sources.has(S.actuSource)) S.actuSource = '';
+  const list = A.items.filter((i) => !S.actuSource || i.source === S.actuSource);
+  const refresh = h('button', {type: 'button', class: 'btn', text: A.running ? 'Relevé en cours…' : 'Relever maintenant', disabled: A.running || null});
+  refresh.addEventListener('click', async () => {
+    refresh.disabled = true; refresh.textContent = 'Relevé demandé…';
+    const res = await call('/actu/refresh', 'POST');
+    if (res.status !== 202) { refresh.disabled = false; refresh.textContent = 'Relever maintenant'; refresh.after(h('span', {class: 'actu-note', text: failText(res)})); return; }
+    setTimeout(() => { if (S.route && S.route.name === 'actu') route(); }, 20000);
+  });
+  const chip = (label, value, count) => {
+    const b = h('button', {type: 'button', class: 'chip-btn', 'aria-pressed': String(S.actuSource === value)}, label,
+      count != null ? h('span', {text: String(count)}) : null);
+    b.addEventListener('click', () => { S.actuSource = value; showActu(S.seq); });
+    return b;
+  };
+  const head = h('div', {class: 'results-head actu-head'}, eyebrow('Actualités', 1),
+    THEME === 'coeos' ? h('h1', {class: 'display'}, 'Les actus ', h('em', {text: 'de la semaine.'}))
+      : h('h1', {class: 'display', text: 'Les actus de la semaine'}),
+    h('p', {text: plural(A.items.length, 'article', 'articles') + ' de ' + plural(A.feeds, 'source', 'sources')
+      + ', gardés ' + A.keep_days + ' jours. Ce qui vaut d’être gardé part dans la mémoire, puis dans le wiki.'
+      + (A.last_run ? ' Dernier relevé à ' + actuTime(A.last_run) + '.' : '')}));
+  const tools = h('div', {class: 'actu-tools'},
+    sources.size > 1 ? [chip('Toutes', '', null), ...Array.from(sources.entries()).sort().map(([src, c]) => chip(src, src, c))] : null,
+    refresh);
+  const errs = Object.entries(A.errors || {});
+  const note = errs.length ? h('p', {class: 'actu-note', text: (errs.length === 1 ? 'Une source ne répond pas : ' : errs.length + ' sources ne répondent pas : ')
+    + errs.map(([u, e]) => u + ' (' + e + ')').join(' ; ')}) : null;
+  if (!list.length) {
+    show([head, tools, note, state('Rien pour l’instant', A.last_run ? 'Aucun article de moins de ' + A.keep_days + ' jours dans ces sources.' : 'Le premier relevé est en cours : revenir dans quelques minutes.')]);
+    return;
+  }
+  const days = new Map();
+  for (const i of list) { const d = actuDay(i.published_at); if (!days.has(d)) days.set(d, []); days.get(d).push(i); }
+  show([head, tools, note, ...Array.from(days.entries()).map(([d, its]) => h('section', {},
+    h('h2', {class: 'display actu-day', text: d}), h('ul', {class: 'news'}, its.map((i) => newsItem(i, false)))))]);
+}
+
 // ---- Démarrage ----
 let indexReady;
 function init() {
@@ -987,6 +1122,7 @@ function init() {
   });
   renderNav();
   indexReady = loadIndex();
+  loadActu().then(() => { if (S.route && S.route.name === 'home' && S.loaded) showHome(); });
   indexReady.then(() => { if (S.route && S.route.name === 'page') markCurrent(); });
   route();
 }

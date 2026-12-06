@@ -1,0 +1,456 @@
+"""Actualites : les derniers articles de quelques flux, resumes en francais, gardes 7 jours.
+
+Reglages dans runtime/actu.json, ecrit par l administration :
+  {"enabled": true, "feeds": ["https://…/rss.xml"], "provider": "<id>", "model": "<nom>"}
+Sans fournisseur ni modele, les resumes passent par le modele de texte de la box.
+
+Toutes les heures (et des que les reglages changent), un fil de fond :
+1. retire les articles de plus de 7 jours ;
+2. lit chaque flux RSS ou Atom et note les articles nouveaux (20 au plus par flux) ;
+3. resume en francais les articles en attente (titre traduit + 3 a 5 phrases).
+
+Un article garde part dans la memoire comme une page web (intake.from_url) :
+il suit alors le chemin de tout depot, journal puis wiki.
+"""
+from __future__ import annotations
+
+import hashlib
+import html
+import json
+import logging
+import re
+import threading
+import time
+import uuid
+import xml.etree.ElementTree as ET
+from datetime import datetime, timedelta, timezone
+from email.utils import parsedate_to_datetime
+
+import config
+import convert
+import db
+import intake
+import sessions
+from fastapi import APIRouter, HTTPException, Request
+from hostcheck import host_refusal
+from starlette.concurrency import run_in_threadpool
+
+log = logging.getLogger("gateway.actu")
+router = APIRouter()
+
+SETTINGS_NAME = "runtime/actu.json"
+KEEP_DAYS = 7
+PER_FEED = 20                 # articles nouveaux retenus par flux et par releve
+PER_RUN = 60                  # resumes au plus par releve, le reste attend le suivant
+MAX_FEEDS = 30
+MAX_ATTEMPTS = 3
+INTERVAL = 3600               # secondes entre deux releves
+TICK = 60                     # le fil regarde les reglages chaque minute
+FEED_MAX_BYTES = 5 * 1024 * 1024
+TEXT_MAX = 12000              # caracteres de l article envoyes au modele
+TITLE_MAX = 300
+SUMMARY_MAX = 2000
+
+_SCHEMA = [
+    """CREATE TABLE IF NOT EXISTS actu_items (
+      id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+      url_sha text UNIQUE NOT NULL,
+      url text NOT NULL,
+      feed text NOT NULL,
+      source text NOT NULL,
+      title text NOT NULL,
+      title_fr text,
+      excerpt text NOT NULL DEFAULT '',
+      summary text,
+      attempts int NOT NULL DEFAULT 0,
+      published_at timestamptz NOT NULL,
+      fetched_at timestamptz NOT NULL DEFAULT now(),
+      kept_doc uuid
+    )""",
+    "CREATE INDEX IF NOT EXISTS actu_items_published ON actu_items (published_at DESC)",
+]
+
+_STATE = {"last_run": None, "running": False, "errors": {}}
+_LOCK = threading.Lock()
+_WAKE = threading.Event()
+
+
+# ---------------------------------------------------------------- reglages
+def settings() -> dict:
+    """Reglages des actualites ; eteint et sans flux s ils manquent ou sont illisibles."""
+    try:
+        data = json.loads((config.BRAIN_DIR / SETTINGS_NAME).read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        data = {}
+    if not isinstance(data, dict):
+        data = {}
+    feeds = [f.strip() for f in data.get("feeds") or [] if isinstance(f, str) and f.strip()]
+    return {
+        "enabled": data.get("enabled") is True,
+        "feeds": feeds[:MAX_FEEDS],
+        "provider": str(data.get("provider") or ""),
+        "model": str(data.get("model") or ""),
+    }
+
+
+def target(conf: dict) -> dict[str, str]:
+    """Adresse du modele des resumes : celui des reglages, sinon le modele de texte de la box."""
+    if conf.get("provider") and conf.get("model"):
+        for provider in config.settings().get("providers") or []:
+            if isinstance(provider, dict) and provider.get("id") == conf["provider"]:
+                key = str(provider.get("key") or "")
+                return {"url": str(provider.get("url") or "").rstrip("/"),
+                        "model": conf["model"], "key": "" if key == "none" else key}
+    return config.llm()
+
+
+# ---------------------------------------------------------------- flux
+def _local(tag: str) -> str:
+    return tag.rsplit("}", 1)[-1].lower() if isinstance(tag, str) else ""
+
+
+def _child(node: ET.Element, *names: str) -> ET.Element | None:
+    for child in node:
+        if _local(child.tag) in names:
+            return child
+    return None
+
+
+def _text(node: ET.Element | None) -> str:
+    return "".join(node.itertext()).strip() if node is not None else ""
+
+
+def strip_html(value: str) -> str:
+    """Texte brut d un fragment HTML de flux (balises retirees, entites decodees)."""
+    value = re.sub(r"<(script|style)\b.*?</\1>", " ", value or "", flags=re.S | re.I)
+    value = re.sub(r"<[^>]+>", " ", value)
+    return re.sub(r"\s+", " ", html.unescape(value)).strip()
+
+
+def _date(value: str) -> datetime | None:
+    value = (value or "").strip()
+    if not value:
+        return None
+    try:
+        when = parsedate_to_datetime(value)
+    except (TypeError, ValueError, IndexError):
+        when = None
+    if when is None:
+        try:
+            when = datetime.fromisoformat(value.replace("Z", "+00:00"))
+        except ValueError:
+            return None
+    return when if when.tzinfo else when.replace(tzinfo=timezone.utc)
+
+
+def _link(entry: ET.Element) -> str:
+    for child in entry:
+        if _local(child.tag) != "link":
+            continue
+        href = child.get("href")
+        if href and child.get("rel", "alternate") == "alternate":
+            return href.strip()
+        if not href and _text(child):
+            return _text(child)
+    guid = _child(entry, "guid", "id")
+    value = _text(guid)
+    return value if value.startswith(("http://", "https://")) else ""
+
+
+def parse_feed(raw: bytes) -> tuple[str, list[dict]]:
+    """(nom de la source, articles) d un flux RSS 1.0/2.0 ou Atom.
+
+    Chaque article : url, title, excerpt, published (datetime ou None).
+    Leve ValueError si ce n est pas un flux lisible.
+    """
+    try:
+        root = ET.fromstring(raw)
+    except ET.ParseError as exc:
+        raise ValueError(f"flux illisible ({exc})") from None
+    if _local(root.tag) not in ("rss", "feed", "rdf"):
+        raise ValueError("ce n'est pas un flux RSS ou Atom")
+    channel = _child(root, "channel")
+    source = _text(_child(channel if channel is not None else root, "title"))
+    items: list[dict] = []
+    for node in root.iter():
+        if _local(node.tag) not in ("item", "entry"):
+            continue
+        url = _link(node)
+        title = strip_html(_text(_child(node, "title")))
+        if not url.startswith(("http://", "https://")) or not title:
+            continue
+        excerpt = strip_html(_text(_child(node, "description", "summary"))
+                             or _text(_child(node, "encoded", "content")))
+        published = _date(_text(_child(node, "pubdate", "published", "updated", "date")))
+        items.append({"url": url, "title": title[:TITLE_MAX], "excerpt": excerpt[:SUMMARY_MAX],
+                      "published": published})
+    return source, items
+
+
+def fetch_feed(url: str) -> tuple[str, list[dict]]:
+    convert.check_url(url)
+    content, _ctype, _charset = convert._download(url)
+    if len(content) > FEED_MAX_BYTES:
+        raise ValueError("flux trop volumineux")
+    return parse_feed(content)
+
+
+# ---------------------------------------------------------------- base
+def init_schema() -> None:
+    with db.pool().connection() as conn:
+        for statement in _SCHEMA:
+            conn.execute(statement)
+
+
+def purge(days: int = KEEP_DAYS) -> int:
+    with db.pool().connection() as conn:
+        cur = conn.execute("DELETE FROM actu_items WHERE published_at < now() - %s * interval '1 day'",
+                           (days,))
+        return cur.rowcount or 0
+
+
+def add_items(feed: str, source: str, items: list[dict], now: datetime) -> int:
+    """Note les articles nouveaux de moins de 7 jours, les plus recents d abord."""
+    oldest = now - timedelta(days=KEEP_DAYS)
+    fresh = []
+    for item in items:
+        when = item["published"] or now
+        if when > now:
+            when = now
+        if when >= oldest:
+            fresh.append({**item, "published": when})
+    fresh.sort(key=lambda i: i["published"], reverse=True)
+    added = 0
+    with db.pool().connection() as conn:
+        for item in fresh[:PER_FEED]:
+            sha = hashlib.sha256(item["url"].encode("utf-8")).hexdigest()
+            cur = conn.execute(
+                """INSERT INTO actu_items (url_sha, url, feed, source, title, excerpt, published_at)
+                   VALUES (%s, %s, %s, %s, %s, %s, %s) ON CONFLICT (url_sha) DO NOTHING""",
+                (sha, item["url"], feed, source, item["title"], item["excerpt"], item["published"]))
+            added += cur.rowcount or 0
+    return added
+
+
+def pending(limit: int = PER_RUN) -> list[dict]:
+    with db.pool().connection() as conn:
+        return conn.execute(
+            """SELECT * FROM actu_items WHERE summary IS NULL AND attempts < %s
+               ORDER BY published_at DESC LIMIT %s""", (MAX_ATTEMPTS, limit)).fetchall()
+
+
+def set_summary(item_id, title_fr: str | None, summary: str | None) -> None:
+    with db.pool().connection() as conn:
+        if summary:
+            conn.execute("UPDATE actu_items SET title_fr = %s, summary = %s, attempts = attempts + 1 "
+                         "WHERE id = %s", (title_fr, summary, item_id))
+        else:
+            conn.execute("UPDATE actu_items SET attempts = attempts + 1 WHERE id = %s", (item_id,))
+
+
+def items(feeds: list[str]) -> list[dict]:
+    with db.pool().connection() as conn:
+        return conn.execute(
+            """SELECT id, url, feed, source, title, title_fr, excerpt, summary, attempts,
+                      published_at, kept_doc
+                 FROM actu_items WHERE feed = ANY(%s) ORDER BY published_at DESC""",
+            (feeds,)).fetchall()
+
+
+def get_item(item_id: str) -> dict | None:
+    try:
+        uid = str(uuid.UUID(str(item_id)))
+    except (ValueError, TypeError):
+        return None
+    with db.pool().connection() as conn:
+        return conn.execute("SELECT * FROM actu_items WHERE id = %s", (uid,)).fetchone()
+
+
+def mark_kept(item_id, doc_id) -> None:
+    with db.pool().connection() as conn:
+        conn.execute("UPDATE actu_items SET kept_doc = %s WHERE id = %s", (doc_id, item_id))
+
+
+# ---------------------------------------------------------------- resume
+SYSTEM = ("Tu résumes des articles d'actualité pour un lecteur francophone. "
+          "Tu restes factuel, sans avis ni formule d'introduction.")
+
+
+def build_prompt(item: dict, text: str) -> str:
+    return (f"Source : {item['source']}\nTitre : {item['title']}\n\nArticle :\n{text}\n\n"
+            "Réponds en français, exactement sous cette forme :\n"
+            "première ligne : le titre en français (traduit s'il ne l'est pas) ;\n"
+            "puis une ligne vide ;\n"
+            "puis un résumé de 3 à 5 phrases, en un seul paragraphe, sans liste.")
+
+
+def parse_answer(answer: str) -> tuple[str | None, str | None]:
+    """(titre en francais, resume) tires de la reponse ; (None, None) si elle est vide."""
+    lines = [l.strip() for l in (answer or "").strip().splitlines()]
+    lines = [re.sub(r"^titre\s*:\s*", "", l.strip("*# "), flags=re.I).strip("*# ") for l in lines]
+    blocks = [b for b in "\n".join(lines).split("\n\n") if b.strip()]
+    if not blocks:
+        return None, None
+    if len(blocks) == 1:
+        return None, blocks[0].strip()[:SUMMARY_MAX]
+    title = blocks[0].strip().splitlines()[0][:TITLE_MAX]
+    summary = " ".join(" ".join(blocks[1:]).split())
+    summary = re.sub(r"^(r[ée]sum[ée]\s*:)\s*", "", summary, flags=re.I)
+    return title or None, summary[:SUMMARY_MAX] or None
+
+
+def article_text(item: dict) -> str:
+    """Texte de l article lu sur son site ; a defaut, l extrait du flux."""
+    try:
+        convert.check_url(item["url"])
+        content, ctype, charset = convert._download(item["url"])
+        if ctype in ("text/html", "application/xhtml+xml", ""):
+            _title, markdown = convert.html_to_markdown(convert._decode(content, charset), item["url"])
+            if len(markdown) > len(item.get("excerpt") or ""):
+                return markdown[:TEXT_MAX]
+    except Exception as exc:  # site fermé, page vide : l extrait du flux suffit
+        log.info("actu : article non lu (%s) : %s", item["url"], exc)
+    return (item.get("excerpt") or item["title"])[:TEXT_MAX]
+
+
+def summarize(item: dict, model: dict) -> tuple[str | None, str | None]:
+    answer = sessions.ask_llm(build_prompt(item, article_text(item)), system=SYSTEM,
+                              max_tokens=1200, label="actualités", target=model)
+    return parse_answer(answer)
+
+
+# ---------------------------------------------------------------- releve
+def run_once() -> dict:
+    """Un releve complet ; rend le compte rendu (ajouts, resumes, erreurs par flux)."""
+    conf = settings()
+    report = {"added": 0, "summarized": 0, "removed": 0, "errors": {}}
+    if not conf["enabled"]:
+        return report
+    with _LOCK:
+        _STATE["running"] = True
+    try:
+        report["removed"] = purge()
+        now = datetime.now(timezone.utc)
+        for feed in conf["feeds"]:
+            try:
+                source, entries = fetch_feed(feed)
+                report["added"] += add_items(feed, source or feed, entries, now)
+            except Exception as exc:
+                report["errors"][feed] = str(exc)[:200]
+                log.warning("actu : flux %s : %s", feed, exc)
+        model = target(conf)
+        for item in pending():
+            if settings() != conf:
+                break  # reglages changes : le prochain releve reprend avec les nouveaux
+            try:
+                title_fr, summary = summarize(item, model)
+            except Exception as exc:
+                log.warning("actu : resume de %s : %s", item["url"], exc)
+                title_fr, summary = None, None
+            set_summary(item["id"], title_fr, summary)
+            report["summarized"] += 1 if summary else 0
+    finally:
+        with _LOCK:
+            _STATE.update(running=False, last_run=datetime.now(timezone.utc).isoformat(),
+                          errors=report["errors"])
+    return report
+
+
+def state() -> dict:
+    with _LOCK:
+        return {"last_run": _STATE["last_run"], "running": _STATE["running"],
+                "errors": dict(_STATE["errors"])}
+
+
+def wake() -> None:
+    _WAKE.set()
+
+
+def run_forever(stop: threading.Event) -> None:
+    try:
+        init_schema()
+    except Exception:
+        log.exception("actu : table impossible a creer")
+        return
+    last_conf: dict | None = None
+    last_run = 0.0
+    while not stop.is_set():
+        conf = settings()
+        due = time.monotonic() - last_run >= INTERVAL or conf != last_conf or _WAKE.is_set()
+        if conf["enabled"] and conf["feeds"] and due:
+            _WAKE.clear()
+            last_conf, last_run = conf, time.monotonic()
+            try:
+                report = run_once()
+                log.info("actu : %d ajout(s), %d resume(s), %d retrait(s)",
+                         report["added"], report["summarized"], report["removed"])
+            except Exception:
+                log.exception("actu : releve interrompu")
+        elif not conf["enabled"]:
+            last_conf = conf
+        stop.wait(TICK)
+
+
+def start() -> tuple[threading.Event, threading.Thread]:
+    stop = threading.Event()
+    thread = threading.Thread(target=run_forever, args=(stop,), name="actu", daemon=True)
+    thread.start()
+    return stop, thread
+
+
+# ---------------------------------------------------------------- routes
+def _local_only(request: Request) -> None:
+    refus = host_refusal(request.headers.get("host"), request.headers.get("origin"),
+                         config.get("BRAIN_HOST"))
+    if refus is not None:
+        raise HTTPException(403, refus)
+
+
+def _public(row: dict) -> dict:
+    return {
+        "id": str(row["id"]),
+        "url": row["url"],
+        "source": row["source"],
+        "title": row["title_fr"] or row["title"],
+        "original_title": row["title"],
+        "summary": row["summary"] or "",
+        "excerpt": row["excerpt"] if not row["summary"] else "",
+        "waiting": row["summary"] is None and row["attempts"] < MAX_ATTEMPTS,
+        "published_at": row["published_at"].isoformat(),
+        "kept": row["kept_doc"] is not None,
+    }
+
+
+@router.get("/actu")
+def get_actu() -> dict:
+    """Les actualites des 7 derniers jours, des sources reglees, les plus recentes d abord."""
+    conf = settings()
+    rows: list[dict] = []
+    if conf["enabled"] and conf["feeds"]:
+        try:
+            rows = items(conf["feeds"])
+        except Exception:  # table pas encore creee : premier demarrage
+            rows = []
+    return {"enabled": conf["enabled"], "feeds": len(conf["feeds"]), "keep_days": KEEP_DAYS,
+            **state(), "items": [_public(r) for r in rows]}
+
+
+@router.post("/actu/refresh", status_code=202)
+def refresh(request: Request) -> dict:
+    _local_only(request)
+    if not settings()["enabled"]:
+        raise HTTPException(409, "les actualités sont éteintes (Réglages de la box, Modèles)")
+    wake()
+    return {"queued": True}
+
+
+@router.post("/actu/{item_id}/keep")
+async def keep(item_id: str, request: Request) -> dict:
+    """Envoie l article dans la memoire, comme une page web deposee a la main."""
+    _local_only(request)
+    row = await run_in_threadpool(get_item, item_id)
+    if row is None:
+        raise HTTPException(404, "article inconnu (plus de 7 jours ?)")
+    accepted = await intake.from_url(row["url"], row["title_fr"] or row["title"], config.DEFAULT_SPACE)
+    await run_in_threadpool(mark_kept, row["id"], accepted["id"])
+    return {"kept": True, "document": accepted}

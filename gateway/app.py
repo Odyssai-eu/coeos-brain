@@ -14,6 +14,7 @@ import uuid
 from contextlib import asynccontextmanager
 from datetime import datetime
 
+import actu
 import config
 import db
 import clip
@@ -119,12 +120,15 @@ async def lifespan(_app: FastAPI):
     stop, _threads = worker.start(config.WORKERS)
     # Tout ce que la box ecrit dans le vault part sur sa forge (vaultsync.py).
     sync_stop, _sync = vaultsync.start()
+    # Actualites : releve horaire des flux regles dans l administration (actu.py).
+    actu_stop, _actu = actu.start()
     log.info("gateway prete, %d worker(s)", config.WORKERS)
     try:
         yield
     finally:
         stop.set()
         sync_stop.set()
+        actu_stop.set()
 
 
 app = FastAPI(title="brain-gateway", docs_url=None, redoc_url=None,
@@ -134,6 +138,7 @@ app.include_router(clip.router)
 app.include_router(sessions.router)
 app.include_router(home.router)
 app.include_router(wikisite.router)
+app.include_router(actu.router)
 
 
 @app.middleware("http")

@@ -20,6 +20,7 @@ import time
 from contextlib import asynccontextmanager
 from pathlib import Path
 
+import actu
 import hotspot
 import providers
 import update
@@ -319,6 +320,24 @@ async def config_set(request: Request) -> dict:
                      "le redémarrer depuis l'onglet Services pour les appliquer.")
     return {"saved": True, "lightrag_restarted": restart,
             "config": _config_public(new)}
+
+
+@app.get("/api/actu")
+def actu_get() -> dict:
+    return actu.load(BRAIN_DIR)
+
+
+@app.post("/api/actu")
+async def actu_set(request: Request) -> dict:
+    body = await request.json()
+    if not isinstance(body, dict):
+        raise HTTPException(400, "objet JSON attendu")
+    try:
+        data = actu.merge(body, providers.load(BRAIN_DIR))
+        actu.save(BRAIN_DIR, data)
+    except actu.ActuError as exc:
+        raise HTTPException(400, str(exc))
+    return {"saved": True, "actu": data}
 
 
 @app.get("/api/providers/{provider_id}/models")
