@@ -72,7 +72,7 @@ h1 { font-size:17px; font-weight:650; letter-spacing:-.01em; margin:0; white-spa
   .deck { display:grid; grid-area:deck; }
   #state-panel, #add-panel, #read-panel { grid-area:auto; }
   .layout { grid-template-columns:minmax(0,1fr) 384px; grid-template-areas:"search deck" "docs deck";
-            align-items:start; }
+            grid-template-rows:auto 1fr; align-items:start; }
   .deck { position:sticky; top:14px; }
 }
 .plate { background:var(--plate); border:1px solid var(--line); border-radius:14px;
@@ -115,8 +115,7 @@ h1 { font-size:17px; font-weight:650; letter-spacing:-.01em; margin:0; white-spa
 .key:hover { border-color:var(--line-2); }
 .key:active { transform:translateY(1px); background:var(--key-down); }
 .key[aria-expanded="true"] { border-color:var(--accent); color:var(--accent-txt); }
-.keys.wide .key { min-height:52px; grid-auto-flow:column; justify-content:center; align-items:center;
-                 gap:8px; padding:8px 10px; }
+.keys.wide .key { min-height:64px; gap:4px; padding:8px 4px; }
 .keys.wide .key svg { width:20px; height:20px; }
 .hint { font-size:12.5px; color:var(--dim); margin:10px 0 0; }
 @media (hover:none) { .hint .desk { display:none; } }
@@ -274,7 +273,6 @@ span.ttl { font-weight:550; }
   .plate { padding:14px; }
   .keys { gap:6px; }
   .key { min-height:70px; }
-  .keys.wide .key { grid-auto-flow:row; min-height:64px; gap:4px; padding:8px 4px; }
   .row { flex-wrap:wrap; }
   .row .grow { flex-basis:100%; }
   .acts { justify-content:flex-start; }
