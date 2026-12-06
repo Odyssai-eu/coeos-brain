@@ -131,7 +131,7 @@ class HomePageStaticTest(unittest.TestCase):
         self.assertIn("el.cd.hidden = r.type !== 'opaqueredirect';", self.html)
 
     def test_lien_permanent_vers_le_wiki(self):
-        self.assertIn('<a id="wiki" class="key" href="#note=knowledge%2Findex.md">', self.html)
+        self.assertIn('<a id="wiki" class="key" href="/wiki">', self.html)
         self.assertIn('<span class="lbl">Wiki</span></a>', self.html)
         self.assertIn("const WIKI_INDEX = 'knowledge/index.md';", self.html)
         self.assertIn("Le wiki est encore vide", self.html)

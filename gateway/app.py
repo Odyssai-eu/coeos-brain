@@ -24,6 +24,7 @@ import memory
 import sessions
 import vaultsync
 import wiki
+import wikisite
 import worker
 from hostcheck import host_refusal
 from fastapi import FastAPI, HTTPException, Request
@@ -42,7 +43,7 @@ DB_ESSAIS = 30
 DB_ATTENTE = 2
 # Chemins servis sans jeton : pages statiques, sans secret (/clip a son propre jeton).
 # /cd renvoie vers le lecteur de CD : un lien suivi ne porte pas d en-tete.
-PUBLIC_PATHS = ("/", "/health", "/clip", "/cd")
+PUBLIC_PATHS = ("/", "/health", "/clip", "/cd", "/wiki")
 # Recherche et lecture depuis la page de la box (memes fonctions que Claude).
 SEARCH_MAX_CHARS = 500
 SEARCH_LIMIT = 8
@@ -132,6 +133,7 @@ app.include_router(mcp_http.router)
 app.include_router(clip.router)
 app.include_router(sessions.router)
 app.include_router(home.router)
+app.include_router(wikisite.router)
 
 
 @app.middleware("http")
@@ -139,8 +141,10 @@ async def auth(request: Request, call_next):
     # /clip (bouton du navigateur) s authentifie par son propre jeton : une
     # fenetre ouverte par un favori ne peut pas envoyer d en-tete. /install/ sert
     # l installeur du poste et son hook : des scripts publics, sans secret.
+    # /wiki/assets/ : les polices et le logo du site du wiki.
     if (request.url.path in PUBLIC_PATHS
-            or request.url.path.startswith("/install/") or config.open_mode()):
+            or request.url.path.startswith(("/install/", "/wiki/assets/"))
+            or config.open_mode()):
         return await call_next(request)
     attendu = config.admin_token()
     if attendu is None:

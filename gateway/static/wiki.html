@@ -1,0 +1,862 @@
+<!doctype html>
+<html lang="fr" data-theme="__THEME__">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="color-scheme" content="light dark">
+<title>Wiki</title>
+<style nonce="__NONCE__">
+/* Deux thèmes, un seul réglage par box (WIKI_THEME) :
+   box     : la façade de la box, ambre, clair ou sombre selon l'appareil ;
+   tetraox : le site de Thierry, gris bleuté et marine, Bebas Neue et Georama, clair.
+   Rayons : cartes --r-card, champs --r-ctl, boutons --r-btn. */
+@font-face { font-family:"Bebas Neue"; font-weight:400; font-display:swap;
+             src:url("/wiki/assets/bebas-neue-400.woff2") format("woff2"); }
+@font-face { font-family:"Georama"; font-weight:400; font-display:swap;
+             src:url("/wiki/assets/georama-400.woff2") format("woff2"); }
+@font-face { font-family:"Georama"; font-weight:600; font-display:swap;
+             src:url("/wiki/assets/georama-600.woff2") format("woff2"); }
+@font-face { font-family:"Georama"; font-weight:700; font-display:swap;
+             src:url("/wiki/assets/georama-700.woff2") format("woff2"); }
+
+:root {
+  color-scheme: light dark;
+  --bg:#0d0e10; --surface:#16181b; --sunk:#0a0b0d; --line:#2b2f35; --line-2:#3a3f46;
+  --txt:#dfe2e6; --head:#f1f3f5; --dim:#9aa1aa; --faint:#737a83;
+  --accent:#f0a63a; --accent-txt:#f3b55a; --on-accent:#1c1200; --accent-soft:rgba(240,166,58,.14);
+  --sans:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,"Helvetica Neue",sans-serif;
+  --font-body:var(--sans); --font-display:var(--sans);
+  --display-weight:700; --display-scale:1; --display-track:-.015em;
+  --mono:ui-monospace,"SF Mono",Menlo,Consolas,monospace;
+  --r-card:14px; --r-ctl:10px; --r-btn:10px;
+  --shadow:0 1px 0 rgba(255,255,255,.035) inset, 0 18px 40px -24px rgba(0,0,0,.7);
+  --scrim:rgba(5,6,8,.6); --bar:rgba(13,14,16,.86);
+  --ease:cubic-bezier(.16,1,.3,1);
+}
+@media (prefers-color-scheme: light) {
+  :root {
+    --bg:#eceef1; --surface:#ffffff; --sunk:#f5f6f8; --line:#dcdfe4; --line-2:#c7ccd2;
+    --txt:#2a2d32; --head:#15171a; --dim:#535a63; --faint:#6f7780;
+    --accent-txt:#8d5208; --accent-soft:rgba(240,166,58,.2);
+    --shadow:0 1px 2px rgba(21,23,26,.05), 0 14px 34px -22px rgba(21,23,26,.35);
+    --scrim:rgba(21,23,26,.4); --bar:rgba(236,238,241,.88);
+  }
+}
+/* Thème Tetraox : la charte de tetraox.com, toujours en clair comme le site. */
+html[data-theme="tetraox"] {
+  color-scheme: light;
+  --bg:#f0f1f5; --surface:#ffffff; --sunk:#e9eaf2; --line:#dfe1ea; --line-2:#c6c9d8;
+  --txt:#3a3f5e; --head:#1a202c; --dim:#5d6282; --faint:#81869f;
+  --accent:#242b58; --accent-txt:#242b58; --on-accent:#ffffff; --accent-soft:rgba(36,43,88,.09);
+  --font-body:"Georama",var(--sans); --font-display:"Bebas Neue","Georama",var(--sans);
+  --display-weight:400; --display-scale:1.32; --display-track:.01em;
+  --r-card:8px; --r-ctl:8px; --r-btn:9999px;
+  --shadow:0 1px 2px rgba(26,32,44,.04), 0 12px 30px -20px rgba(36,43,88,.28);
+  --scrim:rgba(26,32,44,.35); --bar:rgba(255,255,255,.92);
+}
+
+* { box-sizing:border-box; }
+[hidden] { display:none !important; }
+html { -webkit-text-size-adjust:100%; scroll-padding-top:84px; }
+body { margin:0; min-height:100dvh; background:var(--bg); color:var(--txt);
+       font:16px/1.6 var(--font-body); -webkit-font-smoothing:antialiased; }
+html[data-theme="tetraox"] body { font-size:16.5px; }
+button, input { font:inherit; color:inherit; }
+button { cursor:pointer; }
+:focus-visible { outline:2px solid var(--accent); outline-offset:2px; }
+a { color:var(--accent-txt); }
+svg.i { width:20px; height:20px; fill:none; stroke:currentColor; stroke-width:1.75;
+        stroke-linecap:round; stroke-linejoin:round; flex:none; }
+.sr-only { position:absolute; width:1px; height:1px; overflow:hidden; clip:rect(0 0 0 0);
+           white-space:nowrap; margin:-1px; border:0; padding:0; }
+.display { font-family:var(--font-display); font-weight:var(--display-weight);
+           letter-spacing:var(--display-track); color:var(--head); line-height:1.1; }
+/* Étiquette « // RUBRIQUE », signature du site Tetraox ; absente du thème de la box. */
+.eyebrow { display:none; }
+html[data-theme="tetraox"] .eyebrow { display:inline-block; justify-self:start; width:max-content; font-size:11.5px; font-weight:700; letter-spacing:.09em;
+  text-transform:uppercase; color:var(--accent); padding-bottom:5px; margin-bottom:10px;
+  border-bottom:2px solid var(--accent); }
+
+/* ---- Barre du haut ---- */
+.bar { position:sticky; top:0; z-index:10; background:var(--bar);
+       -webkit-backdrop-filter:saturate(160%) blur(12px); backdrop-filter:saturate(160%) blur(12px);
+       border-bottom:1px solid var(--line); }
+.bar-in { max-width:1320px; margin:0 auto; display:flex; align-items:center; gap:14px;
+          padding:10px max(16px, env(safe-area-inset-right)) 10px max(16px, env(safe-area-inset-left)); min-height:64px; }
+.brand { display:flex; align-items:center; gap:10px; text-decoration:none; color:var(--head); flex:none; }
+.brand .mark { width:30px; height:30px; border-radius:9px; background:var(--accent); color:var(--on-accent);
+               display:grid; place-items:center; }
+.brand .mark svg { width:18px; height:18px; stroke-width:2.2; }
+.brand .logo { height:30px; width:auto; display:block; }
+.brand .word { font-size:17px; font-weight:650; }
+html[data-theme="tetraox"] .brand .word { font-family:var(--font-display); font-weight:400; font-size:25px;
+  letter-spacing:.03em; color:var(--accent); padding-left:12px; border-left:1px solid var(--line-2); line-height:1; }
+.search { position:relative; flex:1; max-width:560px; margin:0 auto; }
+.search svg { position:absolute; left:13px; top:50%; transform:translateY(-50%); color:var(--faint);
+              pointer-events:none; }
+.search input { width:100%; min-height:44px; background:var(--sunk); border:1px solid var(--line);
+                border-radius:var(--r-btn); padding:10px 14px 10px 40px; font-size:16px; }
+.search input::placeholder { color:var(--faint); }
+.search input:focus { outline:none; border-color:var(--accent); box-shadow:0 0 0 3px var(--accent-soft);
+                      background:var(--surface); }
+.search kbd { position:absolute; right:12px; top:50%; transform:translateY(-50%); font:12px var(--mono);
+              color:var(--faint); border:1px solid var(--line-2); border-radius:5px; padding:1px 6px; }
+.suggest { position:absolute; left:0; right:0; top:calc(100% + 6px); background:var(--surface);
+           border:1px solid var(--line); border-radius:var(--r-card); box-shadow:var(--shadow);
+           list-style:none; margin:0; padding:6px; max-height:min(420px, 70vh); overflow:auto; }
+.suggest li { padding:9px 12px; border-radius:calc(var(--r-ctl) - 2px); cursor:pointer; }
+.suggest li[aria-selected="true"] { background:var(--accent-soft); }
+.suggest .t { font-weight:600; color:var(--head); display:block; }
+.suggest .s { font-size:13px; color:var(--dim); display:block; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+.suggest li.all .t { color:var(--accent-txt); font-weight:600; }
+.btn { display:inline-flex; align-items:center; gap:8px; min-height:40px; padding:0 16px; border-radius:var(--r-btn);
+       font-size:14px; font-weight:600; text-decoration:none; white-space:nowrap; border:1px solid var(--line-2);
+       background:transparent; color:var(--txt); transition:transform .08s var(--ease), border-color .12s var(--ease); }
+.btn:hover { border-color:var(--accent); }
+.btn:active { transform:translateY(1px); }
+.btn.solid { background:var(--accent); color:var(--on-accent); border-color:var(--accent); }
+#menu-btn { display:none; }
+
+/* ---- Coquille : menu à gauche, contenu au centre ---- */
+.shell { max-width:1320px; margin:0 auto; display:grid; grid-template-columns:290px minmax(0,1fr);
+         gap:28px; padding:24px max(16px, env(safe-area-inset-right)) 64px max(16px, env(safe-area-inset-left)); }
+.side { position:sticky; top:88px; align-self:start; max-height:calc(100dvh - 104px); display:flex;
+        flex-direction:column; background:var(--surface); border:1px solid var(--line);
+        border-radius:var(--r-card); box-shadow:var(--shadow); overflow:hidden; }
+.side-head { padding:14px 14px 10px; border-bottom:1px solid var(--line); display:grid; gap:10px; }
+.side-title { display:flex; align-items:center; justify-content:space-between; gap:8px; }
+.side-title b { font-size:13px; font-weight:600; color:var(--dim); }
+.side-title .count { font:12px var(--mono); color:var(--faint); }
+#close-side { display:none; }
+#filter { width:100%; min-height:38px; background:var(--sunk); border:1px solid var(--line); border-radius:var(--r-ctl);
+          padding:7px 11px; font-size:15px; }
+#filter:focus { outline:none; border-color:var(--accent); }
+.side nav { overflow:auto; padding:6px 8px 16px; overscroll-behavior:contain; }
+.side h3 { font-size:12px; font-weight:700; color:var(--faint); margin:14px 8px 4px; letter-spacing:.04em; }
+html[data-theme="tetraox"] .side h3 { font-family:var(--font-display); font-weight:400; font-size:17px;
+  letter-spacing:.04em; color:var(--accent); }
+.side ul { list-style:none; margin:0; padding:0; }
+.side a { display:block; padding:6px 10px; border-radius:calc(var(--r-ctl) - 2px); color:var(--txt);
+          text-decoration:none; font-size:14px; line-height:1.35; }
+.side a:hover { background:var(--sunk); }
+.side a[aria-current="page"] { background:var(--accent-soft); color:var(--accent-txt); font-weight:600; }
+.side .none { padding:8px 10px; font-size:13.5px; color:var(--dim); }
+
+/* ---- Accueil ---- */
+.hero { background:var(--surface); border:1px solid var(--line); border-radius:var(--r-card);
+        box-shadow:var(--shadow); padding:32px; display:grid; gap:8px; }
+.hero h1 { font-size:calc(40px * var(--display-scale)); margin:0; }
+.hero p { margin:0; max-width:62ch; color:var(--dim); font-size:17px; }
+.stats { display:grid; grid-template-columns:repeat(3, minmax(0,1fr)); gap:10px; margin-top:16px; max-width:560px; }
+.stat { background:var(--sunk); border-radius:var(--r-ctl); padding:12px 14px; }
+.stat b { display:block; font:600 24px/1.1 var(--font-body); color:var(--head); font-variant-numeric:tabular-nums; }
+html[data-theme="tetraox"] .stat b { font-family:var(--font-display); font-weight:400; font-size:32px; color:var(--accent); }
+.stat span { font-size:13px; color:var(--dim); }
+.section { margin-top:32px; }
+.section > h2 { font-size:calc(22px * var(--display-scale)); margin:0 0 14px; }
+.cards { display:grid; grid-template-columns:repeat(auto-fill, minmax(260px, 1fr)); gap:12px; }
+.card { display:grid; gap:6px; align-content:start; background:var(--surface); border:1px solid var(--line);
+        border-radius:var(--r-card); padding:16px 18px; text-decoration:none; color:var(--txt);
+        transition:border-color .15s var(--ease), transform .15s var(--ease), box-shadow .15s var(--ease); }
+.card:hover { border-color:var(--accent); transform:translateY(-2px); box-shadow:var(--shadow); }
+.card .when { font-size:12.5px; color:var(--faint); }
+.card .t { font-weight:650; color:var(--head); line-height:1.3; }
+.card .s { font-size:14px; color:var(--dim); display:-webkit-box; -webkit-line-clamp:3; -webkit-box-orient:vertical; overflow:hidden; }
+.letters { display:flex; flex-wrap:wrap; gap:4px; margin-bottom:16px; }
+.letters a { min-width:34px; height:34px; display:grid; place-items:center; border-radius:var(--r-ctl);
+             background:var(--surface); border:1px solid var(--line); text-decoration:none; color:var(--txt);
+             font-weight:600; font-size:14px; }
+html[data-theme="tetraox"] .letters a { font-family:var(--font-display); font-weight:400; font-size:18px; }
+.letters a:hover { border-color:var(--accent); color:var(--accent-txt); }
+.az { columns:3 280px; column-gap:28px; }
+.az-group { break-inside:avoid; margin-bottom:18px; }
+.az-group h3 { font-size:calc(18px * var(--display-scale)); margin:0 0 6px; color:var(--accent-txt); }
+.az-group ul { list-style:none; margin:0; padding:0; }
+.az-group a { display:block; padding:4px 0; color:var(--txt); text-decoration:none; line-height:1.35; }
+.az-group a:hover { color:var(--accent-txt); text-decoration:underline; }
+
+/* ---- Page ---- */
+.page { display:grid; grid-template-columns:minmax(0,1fr) 240px; gap:28px; align-items:start; }
+.article { background:var(--surface); border:1px solid var(--line); border-radius:var(--r-card);
+           box-shadow:var(--shadow); padding:30px 36px 36px; min-width:0; }
+.crumbs { font-size:13px; color:var(--faint); margin-bottom:12px; display:flex; gap:6px; flex-wrap:wrap; }
+.crumbs a { color:var(--dim); text-decoration:none; }
+.crumbs a:hover { color:var(--accent-txt); }
+.article > h1 { font-size:calc(36px * var(--display-scale)); margin:0 0 12px; overflow-wrap:anywhere; }
+.meta { display:flex; flex-wrap:wrap; gap:8px 14px; align-items:center; font-size:13.5px; color:var(--dim);
+        padding-bottom:18px; border-bottom:1px solid var(--line); margin-bottom:22px; }
+.tags { display:flex; flex-wrap:wrap; gap:6px; }
+.tag { font-size:12.5px; font-weight:600; padding:3px 10px; border-radius:99px; background:var(--accent-soft);
+       color:var(--accent-txt); text-decoration:none; }
+.tag:hover { background:var(--accent); color:var(--on-accent); }
+.aside { position:sticky; top:88px; display:grid; gap:20px; font-size:14px; }
+.aside h2 { font-size:12.5px; font-weight:700; color:var(--faint); letter-spacing:.04em; margin:0 0 8px; }
+html[data-theme="tetraox"] .aside h2 { font-family:var(--font-display); font-weight:400; font-size:17px; color:var(--accent); }
+.aside ul { list-style:none; margin:0; padding:0; border-left:2px solid var(--line); }
+.aside li a { display:block; padding:4px 0 4px 12px; margin-left:-2px; border-left:2px solid transparent;
+              color:var(--dim); text-decoration:none; line-height:1.35; }
+.aside li a:hover { color:var(--accent-txt); border-left-color:var(--accent); }
+.aside li.sub a { padding-left:24px; font-size:13.5px; }
+.pager { display:grid; grid-template-columns:1fr 1fr; gap:12px; margin-top:28px; }
+.pager a { display:grid; gap:2px; border:1px solid var(--line); border-radius:var(--r-card); padding:12px 16px;
+           text-decoration:none; color:var(--head); background:var(--surface); }
+.pager a:hover { border-color:var(--accent); }
+.pager a span { font-size:12.5px; color:var(--faint); }
+.pager a.next { text-align:right; }
+.state { padding:28px; text-align:center; color:var(--dim); background:var(--surface); border:1px solid var(--line);
+         border-radius:var(--r-card); }
+.state b { display:block; color:var(--head); font-size:17px; margin-bottom:4px; }
+.skel { display:block; height:14px; border-radius:7px; background:var(--sunk); margin:10px 0; width:70%; }
+.skel.w1 { width:40%; height:30px; } .skel.w3 { width:90%; }
+
+/* ---- Texte des fiches ---- */
+.md { font-size:17px; line-height:1.72; overflow-wrap:anywhere; max-width:72ch; }
+html[data-theme="tetraox"] .md { font-size:17px; }
+.md > :first-child { margin-top:0; }
+.md p, .md ul, .md ol, .md blockquote, .md pre, .md .tblwrap { margin:0 0 16px; }
+.md ul, .md ol { padding-left:22px; }
+.md li { margin:4px 0; }
+.md li::marker { color:var(--accent); }
+.md h2 { font-size:calc(24px * var(--display-scale)); margin:34px 0 12px; }
+.md h3 { font-size:calc(19px * var(--display-scale)); margin:26px 0 10px; }
+.md h4 { font-size:16px; margin:20px 0 8px; color:var(--head); }
+.md strong { color:var(--head); }
+.md blockquote { margin-left:0; padding:12px 18px; border-left:3px solid var(--accent); background:var(--sunk);
+                 border-radius:0 var(--r-ctl) var(--r-ctl) 0; color:var(--txt); }
+.md blockquote p { margin:0; }
+.md hr { border:none; border-top:1px solid var(--line); margin:24px 0; }
+.md a { color:var(--accent-txt); text-underline-offset:2px; }
+.md a.wl { text-decoration:none; border-bottom:1px solid var(--accent-soft); font-weight:600; }
+.md a.wl:hover { border-bottom-color:var(--accent); }
+.md code, .md pre { font-family:var(--mono); font-size:14px; }
+.md code { background:var(--sunk); border:1px solid var(--line); border-radius:5px; padding:1px 5px; }
+.md pre { background:var(--sunk); border:1px solid var(--line); border-radius:var(--r-ctl); padding:14px 16px;
+          overflow-x:auto; white-space:pre; }
+.md pre code { background:none; border:none; padding:0; }
+.md .tblwrap { overflow-x:auto; border:1px solid var(--line); border-radius:var(--r-ctl); }
+.md table { border-collapse:collapse; width:100%; font-size:15px; }
+.md th, .md td { text-align:left; padding:8px 12px; border-top:1px solid var(--line); vertical-align:top; }
+.md thead th { border-top:none; background:var(--sunk); color:var(--head); font-weight:650; }
+.lead { font-size:19px; line-height:1.6; color:var(--head); }
+
+/* ---- Recherche ---- */
+.results { display:grid; gap:10px; }
+.hit { display:grid; gap:4px; background:var(--surface); border:1px solid var(--line); border-radius:var(--r-card);
+       padding:14px 18px; text-decoration:none; color:var(--txt); transition:border-color .12s var(--ease); }
+.hit:hover { border-color:var(--accent); }
+.hit .k { font-size:12.5px; color:var(--faint); }
+.hit .t { font-weight:650; color:var(--head); }
+.hit .s { font-size:14.5px; color:var(--dim); display:-webkit-box; -webkit-line-clamp:3; -webkit-box-orient:vertical; overflow:hidden; }
+.results-head h1 { font-size:calc(30px * var(--display-scale)); margin:0 0 6px; }
+.results-head p { margin:0 0 20px; color:var(--dim); }
+.results h2 { font-size:calc(19px * var(--display-scale)); margin:18px 0 4px; }
+
+#scrim { position:fixed; inset:0; background:var(--scrim); z-index:20; opacity:0; pointer-events:none;
+         transition:opacity .2s var(--ease); }
+#scrim.on { opacity:1; pointer-events:auto; }
+.view-in { animation:rise .35s var(--ease); }
+@keyframes rise { from { transform:translateY(6px); } to { transform:none; } }
+
+@media (max-width:1180px) {
+  .page { grid-template-columns:minmax(0,1fr); }
+  .aside { position:static; grid-template-columns:repeat(auto-fit, minmax(220px,1fr)); }
+}
+@media (max-width:900px) {
+  .shell { grid-template-columns:minmax(0,1fr); padding-top:16px; }
+  #menu-btn { display:inline-flex; }
+  .side { position:fixed; top:0; bottom:0; left:0; width:min(330px, 86vw); max-height:none; z-index:30;
+          border-radius:0 var(--r-card) var(--r-card) 0; transform:translateX(-105%);
+          transition:transform .25s var(--ease); }
+  .side.open { transform:none; }
+  #close-side { display:inline-flex; }
+}
+@media (max-width:640px) {
+  .bar-in { flex-wrap:wrap; gap:10px; }
+  .search { order:3; flex-basis:100%; max-width:none; }
+  .search kbd { display:none; }
+  .bar-in .out { margin-left:auto; display:flex; gap:6px; }
+  .bar-in .out .btn { min-height:40px; min-width:40px; padding:0 10px; justify-content:center; }
+  .bar-in .out .lbl { display:none; }
+  .stat b { font-size:19px; }
+  html[data-theme="tetraox"] .stat b { font-size:25px; }
+  .hero { padding:22px 18px; }
+  .stats { grid-template-columns:repeat(3, minmax(0,1fr)); }
+  .article { padding:22px 18px 26px; border-radius:var(--r-card); }
+  .md { font-size:16.5px; }
+  .pager { grid-template-columns:1fr; }
+  .brand .word { display:none; }
+  html[data-theme="tetraox"] .brand .word { display:inline; font-size:21px; }
+  .brand .logo { height:22px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  * { transition:none !important; animation:none !important; }
+}
+</style>
+</head>
+<body>
+<header class="bar">
+  <div class="bar-in">
+    <a class="brand" href="#/" id="brand" aria-label="Accueil du wiki">
+      <span class="mark" id="mark" aria-hidden="true"><svg class="i" viewBox="0 0 24 24"><path d="M3 19a9 9 0 0 1 9 0a9 9 0 0 1 9 0"/><path d="M3 6a9 9 0 0 1 9 0a9 9 0 0 1 9 0"/><path d="M3 6l0 13"/><path d="M12 6l0 13"/><path d="M21 6l0 13"/></svg></span>
+      <span class="word">Wiki</span>
+    </a>
+    <div class="search" role="search">
+      <svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M10 10m-7 0a7 7 0 1 0 14 0a7 7 0 1 0 -14 0"/><path d="M21 21l-6 -6"/></svg>
+      <input id="q" type="search" placeholder="Chercher un sujet" aria-label="Chercher dans le wiki"
+             autocomplete="off" maxlength="500" enterkeyhint="search" role="combobox"
+             aria-expanded="false" aria-controls="suggest" aria-autocomplete="list">
+      <kbd aria-hidden="true">/</kbd>
+      <ul id="suggest" class="suggest" role="listbox" aria-label="Suggestions" hidden></ul>
+    </div>
+    <div class="out">
+      <button type="button" class="btn" id="menu-btn" aria-controls="side" aria-expanded="false" aria-label="Pages">
+        <svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6l16 0"/><path d="M4 12l16 0"/><path d="M4 18l16 0"/></svg><span class="lbl">Pages</span></button>
+      <a class="btn" href="/" id="home-link" aria-label="Retour à la mémoire">
+        <svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12l-2 0l9 -9l9 9l-2 0"/><path d="M5 12v7a2 2 0 0 0 2 2h10a2 2 0 0 0 2 -2v-7"/><path d="M9 21v-6a2 2 0 0 1 2 -2h2a2 2 0 0 1 2 2v6"/></svg><span class="lbl">Mémoire</span></a>
+    </div>
+  </div>
+</header>
+
+<div class="shell">
+  <aside class="side" id="side" aria-label="Pages du wiki">
+    <div class="side-head">
+      <div class="side-title">
+        <b>Pages <span class="count" id="count"></span></b>
+        <button type="button" class="btn" id="close-side">Fermer</button>
+      </div>
+      <input id="filter" type="search" placeholder="Filtrer les pages" aria-label="Filtrer les pages" autocomplete="off">
+    </div>
+    <nav id="nav"></nav>
+  </aside>
+  <main id="view" aria-live="polite"></main>
+</div>
+<div id="scrim"></div>
+
+<script nonce="__NONCE__">
+(function () {
+'use strict';
+const $ = (s) => document.querySelector(s);
+const THEME = document.documentElement.dataset.theme === 'tetraox' ? 'tetraox' : 'box';
+const INDEX = 'knowledge/index.md';
+const RECENT = 6;
+// Intertitres des fiches, écrits par la box en anglais : dits en français à l'écran.
+const HEADINGS = {'key points': 'L’essentiel', 'details': 'En détail', 'related concepts': 'Voir aussi',
+                  'sources': 'Sources', 'the connection': 'Le lien', 'key insight': 'L’idée clé',
+                  'evidence': 'Les faits', 'answer': 'Réponse', 'sources consulted': 'Sources consultées',
+                  'follow-up questions': 'Questions ouvertes'};
+
+const S = {token: '', pages: [], byPath: new Map(), loaded: false, error: '', route: null,
+           seq: 0, sugg: [], active: -1};
+const el = {view: $('#view'), nav: $('#nav'), count: $('#count'), filter: $('#filter'), q: $('#q'),
+            suggest: $('#suggest'), side: $('#side'), scrim: $('#scrim'), menu: $('#menu-btn'),
+            close: $('#close-side'), brand: $('#brand'), mark: $('#mark')};
+
+// Construction : aucun HTML brut, seulement des noeuds et du texte.
+function h(tag, attrs, ...kids) {
+  const node = document.createElement(tag);
+  for (const k of Object.keys(attrs || {})) {
+    const v = attrs[k];
+    if (v === undefined || v === null || v === false) continue;
+    if (k === 'on') for (const ev of Object.keys(v)) node.addEventListener(ev, v[ev]);
+    else if (k === 'text') node.textContent = String(v);
+    else if (k === 'class') node.className = String(v);
+    else node.setAttribute(k, v === true ? '' : String(v));
+  }
+  for (const c of kids.flat()) {
+    if (c === null || c === undefined || c === false) continue;
+    node.append(c instanceof Node ? c : document.createTextNode(String(c)));
+  }
+  return node;
+}
+function fold(s) { return String(s || '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase(); }
+function isHttp(u) { return typeof u === 'string' && /^https?:\/\//i.test(u); }
+function mdPath(p) { p = String(p || '').trim(); return /\.md$/i.test(p) ? p : p + '.md'; }
+function pageHref(path) { return '#/p/' + encodeURIComponent(mdPath(path)); }
+function frDate(iso, long) {
+  const t = Date.parse(String(iso || '').slice(0, 10) + 'T12:00:00');
+  return isNaN(t) ? '' : new Date(t).toLocaleDateString('fr-FR', {day: 'numeric', month: long ? 'long' : 'short', year: 'numeric'});
+}
+function plural(n, one, many) { return n + ' ' + (n === 1 ? one : many); }
+function cut(s, n) { const c = Array.from(String(s || '')); return c.length > n ? c.slice(0, n).join('') + '…' : c.join(''); }
+function plain(text) {
+  return String(text || '')
+    .replace(/!?\[([^\]]*)\]\([^)\s]+\)/g, '$1')
+    .replace(/\[\[([^\]|]+)(?:\|([^\]]*))?\]\]/g, (m, a, b) => b || a.split('/').pop().replace(/\.md$/, ''))
+    .replace(/(^|\s)#{1,6}\s+/g, '$1').replace(/\*\*|`/g, '').replace(/\s+/g, ' ').trim();
+}
+function kindOf(path) {
+  if (/^knowledge\/concepts\//.test(path)) return 'Page du wiki';
+  if (/^knowledge\/connections\//.test(path)) return 'Lien entre sujets';
+  if (/^knowledge\//.test(path)) return 'Wiki';
+  const d = /^daily\/(\d{4}-\d{2}-\d{2})/.exec(path);
+  if (d) return 'Journal du ' + frDate(d[1], true);
+  return 'Document';
+}
+
+async function call(path) {
+  const headers = {};
+  if (S.token) headers['X-Admin-Token'] = S.token;
+  let r, text;
+  try { r = await fetch(path, {headers: headers, cache: 'no-store'}); text = await r.text(); }
+  catch (e) { return {net: true, status: 0, data: {}}; }
+  let data = {};
+  try { data = JSON.parse(text) || {}; } catch (e) { data = {}; }
+  return {net: false, status: r.status, data: data};
+}
+function failText(res) {
+  if (res.net) return 'La box ne répond pas. Vérifier qu’elle est allumée et sur le même réseau.';
+  if (res.status === 401) return 'Cette box demande un jeton : l’enregistrer d’abord sur la page de la mémoire.';
+  const d = res.data || {};
+  return d.detail || d.error || ('Erreur ' + res.status);
+}
+
+// ---- Index : « - [[chemin|Titre]] : résumé (mis à jour le AAAA-MM-JJ) » ----
+const LINE = /^\s*-\s*\[\[([^\]|]+)(?:\|([^\]]*))?\]\]\s*:?\s*(.*?)\s*(?:\(mis à jour le (\d{4}-\d{2}-\d{2})\))?\s*$/;
+function parseIndex(text) {
+  const out = [];
+  for (const line of String(text || '').split('\n')) {
+    const m = LINE.exec(line);
+    if (!m) continue;
+    const path = mdPath(m[1]);
+    const title = (m[2] || '').trim() || path.split('/').pop().replace(/\.md$/, '');
+    out.push({path: path, title: title, summary: plain(m[3] || ''), updated: m[4] || '', key: fold(title)});
+  }
+  out.sort((a, b) => a.key.localeCompare(b.key, 'fr'));
+  return out;
+}
+function letterOf(p) { const c = p.key.charAt(0).toUpperCase(); return /[A-Z]/.test(c) ? c : '#'; }
+function recent(n) {
+  return S.pages.filter((p) => p.updated).slice().sort((a, b) => b.updated.localeCompare(a.updated)).slice(0, n);
+}
+
+async function loadIndex() {
+  const res = await call('/note?path=' + encodeURIComponent(INDEX));
+  if (res.status === 200) {
+    S.pages = parseIndex(res.data.text);
+    S.byPath = new Map(S.pages.map((p) => [p.path, p]));
+    S.error = '';
+  } else if (res.status === 404) {
+    S.pages = []; S.byPath = new Map(); S.error = '';
+  } else {
+    S.error = failText(res);
+  }
+  S.loaded = true;
+  renderNav();
+}
+
+// ---- Menu de gauche ----
+function navLink(p) {
+  const cur = S.route && S.route.name === 'page' && S.route.path === p.path;
+  return h('li', {}, h('a', {href: pageHref(p.path), 'aria-current': cur ? 'page' : null, title: p.summary || null,
+                             on: {click: closeSide}}, p.title));
+}
+function renderNav() {
+  el.count.textContent = S.loaded && !S.error ? String(S.pages.length) : '';
+  if (!S.loaded) { el.nav.replaceChildren(h('span', {class: 'skel'}), h('span', {class: 'skel w3'}), h('span', {class: 'skel'})); return; }
+  if (S.error) { el.nav.replaceChildren(h('p', {class: 'none', text: S.error})); return; }
+  const f = fold(el.filter.value.trim());
+  const list = f ? S.pages.filter((p) => p.key.includes(f) || fold(p.summary).includes(f)) : S.pages;
+  const nodes = [];
+  if (!f && list.length > 8) {
+    nodes.push(h('h3', {text: 'Mises à jour récentes'}), h('ul', {}, recent(5).map(navLink)));
+  }
+  let letter = '', ul = null;
+  for (const p of list) {
+    const L = letterOf(p);
+    if (L !== letter) { letter = L; ul = h('ul'); nodes.push(h('h3', {text: L}), ul); }
+    ul.append(navLink(p));
+  }
+  if (!list.length) nodes.push(h('p', {class: 'none', text: S.pages.length ? 'Aucune page ne correspond.' : 'Le wiki est encore vide.'}));
+  el.nav.replaceChildren(...nodes);
+}
+function markCurrent() {
+  const path = S.route && S.route.name === 'page' ? S.route.path : '';
+  for (const a of el.nav.querySelectorAll('a')) {
+    const on = a.getAttribute('href') === pageHref(path);
+    if (on) a.setAttribute('aria-current', 'page'); else a.removeAttribute('aria-current');
+  }
+}
+function openSide() { el.side.classList.add('open'); el.scrim.classList.add('on'); el.menu.setAttribute('aria-expanded', 'true'); el.filter.focus(); }
+function closeSide() { el.side.classList.remove('open'); el.scrim.classList.remove('on'); el.menu.setAttribute('aria-expanded', 'false'); }
+
+// ---- Routes : #/ accueil, #/p/<chemin> une page, #/q/<texte> une recherche ----
+function parseRoute() {
+  const hash = location.hash || '#/';
+  let m = /^#\/p\/(.+)$/.exec(hash);
+  if (m) { try { return {name: 'page', path: decodeURIComponent(m[1])}; } catch (e) { return {name: 'home'}; } }
+  m = /^#\/q\/(.*)$/.exec(hash);
+  if (m) { try { return {name: 'search', q: decodeURIComponent(m[1])}; } catch (e) { return {name: 'home'}; } }
+  return {name: 'home'};
+}
+function show(nodes) {
+  el.view.classList.remove('view-in');
+  el.view.replaceChildren(...nodes.filter(Boolean));
+  void el.view.offsetWidth;
+  el.view.classList.add('view-in');
+}
+async function route() {
+  S.route = parseRoute();
+  const seq = ++S.seq;
+  closeSuggest();
+  closeSide();
+  markCurrent();
+  window.scrollTo(0, 0);
+  if (S.route.name === 'page') return showPage(S.route.path, seq);
+  if (S.route.name === 'search') return showSearch(S.route.q, seq);
+  document.title = 'Wiki';
+  el.q.value = '';
+  if (!S.loaded) await indexReady;
+  if (seq === S.seq) showHome();
+}
+
+// ---- Accueil ----
+function showHome() {
+  if (S.error) { show([state('Le wiki est injoignable', S.error)]); return; }
+  const last = recent(1)[0];
+  const month = new Date().toISOString().slice(0, 7);
+  const thisMonth = S.pages.filter((p) => p.updated.startsWith(month)).length;
+  const hero = h('section', {class: 'hero'},
+    h('span', {class: 'eyebrow', text: '// Base de connaissances'}),
+    h('h1', {class: 'display', text: THEME === 'tetraox' ? 'Le wiki' : 'Le wiki de la mémoire'}),
+    h('p', {text: S.pages.length
+      ? 'Une page par sujet, écrite par la box à partir du journal et complétée chaque nuit.'
+      : 'Le wiki est encore vide : la box l’écrit à partir du journal, une fois la journée finie.'}),
+    S.pages.length ? h('div', {class: 'stats'},
+      h('div', {class: 'stat'}, h('b', {text: S.pages.length}), h('span', {text: 'pages'})),
+      h('div', {class: 'stat'}, h('b', {text: thisMonth}), h('span', {text: 'mises à jour ce mois'})),
+      h('div', {class: 'stat'}, h('b', {text: last ? frDate(last.updated) : '?'}), h('span', {text: 'dernière mise à jour'}))) : null);
+  if (!S.pages.length) { show([hero]); return; }
+  const cards = h('section', {class: 'section'},
+    h('span', {class: 'eyebrow', text: '// Récent'}),
+    h('h2', {class: 'display', text: 'Mises à jour récentes'}),
+    h('div', {class: 'cards'}, recent(RECENT).map((p) => h('a', {class: 'card', href: pageHref(p.path)},
+      h('span', {class: 'when', text: 'Mis à jour le ' + frDate(p.updated, true)}),
+      h('span', {class: 't', text: p.title}),
+      p.summary ? h('span', {class: 's', text: p.summary}) : null))));
+  const groups = new Map();
+  for (const p of S.pages) { const L = letterOf(p); if (!groups.has(L)) groups.set(L, []); groups.get(L).push(p); }
+  const az = h('section', {class: 'section'},
+    h('h2', {class: 'display', text: 'Toutes les pages'}),
+    h('nav', {class: 'letters', 'aria-label': 'Lettres'}, Array.from(groups.keys()).map((L) =>
+      h('a', {href: '#az-' + L, text: L, on: {click: (e) => { e.preventDefault(); const t = document.getElementById('az-' + L); if (t) t.scrollIntoView({behavior: 'smooth'}); }}}))),
+    h('div', {class: 'az'}, Array.from(groups.entries()).map(([L, ps]) => h('div', {class: 'az-group', id: 'az-' + L},
+      h('h3', {class: 'display', text: L}),
+      h('ul', {}, ps.map((p) => h('li', {}, h('a', {href: pageHref(p.path), title: p.summary || null, text: p.title}))))))));
+  show([hero, cards, az]);
+}
+function state(title, text) { return h('div', {class: 'state'}, h('b', {text: title}), text); }
+
+// ---- Une page ----
+async function showPage(path, seq) {
+  if (!S.loaded) await indexReady;   // les titres des pages liées viennent de l'index
+  if (seq !== S.seq) return;
+  show([h('article', {class: 'article'}, h('span', {class: 'skel w1'}), h('span', {class: 'skel'}),
+        h('span', {class: 'skel w3'}), h('span', {class: 'skel w3'}), h('span', {class: 'skel'}))]);
+  const res = await call('/note?path=' + encodeURIComponent(path));
+  if (seq !== S.seq) return;
+  if (res.status === 404) { show([state('Page introuvable', 'Elle a peut-être été retirée. Chercher le sujet en haut, ou choisir une page à gauche.')]); return; }
+  if (res.status !== 200) { show([state('Lecture impossible', failText(res))]); return; }
+  const data = res.data;
+  const parts = splitFront(String(data.text || ''));
+  const entry = S.byPath.get(mdPath(path));
+  const title = data.title || (entry && entry.title) || path.split('/').pop().replace(/\.md$/, '');
+  document.title = title + ' : wiki';
+  let body = parts.body.replace(/^(?:[ \t]*\r?\n)+/, '');
+  const first = /^#\s+(.+)\r?\n/.exec(body);
+  if (first && first[1].trim() === String(title).trim()) body = body.slice(first[0].length);
+  const toc = [];
+  const content = renderMarkdown(body, toc);
+  const leadP = content.querySelector('p');
+  if (leadP && content.firstElementChild === leadP && /^knowledge\//.test(path)) leadP.classList.add('lead');
+  const tags = listOf(parts.front.tags);
+  const meta = h('div', {class: 'meta'},
+    h('span', {text: kindOf(path)}),
+    parts.front.updated ? h('span', {text: 'Mis à jour le ' + frDate(parts.front.updated, true)}) : null,
+    parts.front.created && parts.front.created !== parts.front.updated ? h('span', {text: 'Créée le ' + frDate(parts.front.created, true)}) : null,
+    isHttp(parts.front.source) ? h('a', {href: parts.front.source, target: '_blank', rel: 'noopener noreferrer', text: 'Source'}) : null,
+    tags.length ? h('div', {class: 'tags'}, tags.map((t) => h('a', {class: 'tag', href: '#/q/' + encodeURIComponent(t), text: t}))) : null);
+  const art = h('article', {class: 'article'},
+    h('nav', {class: 'crumbs', 'aria-label': 'Fil d’Ariane'}, h('a', {href: '#/', text: 'Wiki'}), h('span', {text: '›'}), h('span', {text: kindOf(path)})),
+    h('h1', {class: 'display', text: title}), meta, h('div', {class: 'md'}, content),
+    data.truncated ? h('p', {class: 'state', text: 'Page très longue : seul le début est affiché. La lire en entier dans Obsidian.'}) : null,
+    pager(mdPath(path)));
+  // Pages liées : les fiches citées dans le texte, avec leur titre.
+  const linked = [];
+  for (const a of content.querySelectorAll('a.wl')) {
+    const p = a.dataset.path;
+    if (p && p !== mdPath(path) && !linked.includes(p)) linked.push(p);
+  }
+  const aside = h('aside', {class: 'aside'},
+    toc.length > 1 ? h('nav', {'aria-label': 'Sur cette page'}, h('h2', {text: 'Sur cette page'}),
+      h('ul', {}, toc.map((t) => h('li', {class: t.level > 2 ? 'sub' : null}, h('a', {href: '#' + t.id, text: t.text,
+        on: {click: (e) => { e.preventDefault(); const x = document.getElementById(t.id); if (x) x.scrollIntoView({behavior: 'smooth'}); }}}))))) : null,
+    linked.length ? h('nav', {'aria-label': 'Pages liées'}, h('h2', {text: 'Pages liées'}),
+      h('ul', {}, linked.slice(0, 12).map((p) => { const e = S.byPath.get(p); return h('li', {}, h('a', {href: pageHref(p), text: e ? e.title : p.split('/').pop().replace(/\.md$/, '')})); }))) : null,
+    /^knowledge\/concepts\//.test(path) ? h('nav', {'aria-label': 'Actions'}, h('h2', {text: 'Corriger'}),
+      h('ul', {}, h('li', {}, h('a', {href: '/#note=' + encodeURIComponent(mdPath(path)), text: 'Modifier ou retirer cette page'})))) : null);
+  show([h('div', {class: 'page'}, art, aside)]);
+}
+function pager(path) {
+  const i = S.pages.findIndex((p) => p.path === path);
+  if (i < 0 || S.pages.length < 2) return null;
+  const prev = S.pages[i - 1], next = S.pages[i + 1];
+  return h('nav', {class: 'pager', 'aria-label': 'Pages voisines'},
+    prev ? h('a', {href: pageHref(prev.path)}, h('span', {text: 'Page précédente'}), prev.title) : h('span'),
+    next ? h('a', {class: 'next', href: pageHref(next.path)}, h('span', {text: 'Page suivante'}), next.title) : h('span'));
+}
+function listOf(v) {
+  const s = String(v || '').trim();
+  if (!s) return [];
+  return s.replace(/^\[|\]$/g, '').split(',').map((x) => x.trim().replace(/^["']|["']$/g, '')).filter(Boolean);
+}
+
+// ---- Recherche : les titres d'abord (instantané), puis toute la mémoire (/search) ----
+function titleMatches(q, n) {
+  const f = fold(q);
+  if (!f) return [];
+  const words = f.split(/\s+/).filter(Boolean);
+  const scored = [];
+  for (const p of S.pages) {
+    const hay = p.key + ' ' + fold(p.summary);
+    if (!words.every((w) => hay.includes(w))) continue;
+    const score = (p.key.startsWith(f) ? 0 : p.key.includes(f) ? 1 : words.every((w) => p.key.includes(w)) ? 2 : 3);
+    scored.push([score, p]);
+  }
+  scored.sort((a, b) => a[0] - b[0] || a[1].key.localeCompare(b[1].key, 'fr'));
+  return scored.slice(0, n).map((x) => x[1]);
+}
+async function showSearch(q, seq) {
+  el.q.value = q;
+  document.title = q + ' : recherche dans le wiki';
+  if (!S.loaded) await indexReady;
+  if (seq !== S.seq) return;
+  const titles = titleMatches(q, 50);
+  const head = h('div', {class: 'results-head'}, h('span', {class: 'eyebrow', text: '// Recherche'}),
+    h('h1', {class: 'display', text: '« ' + q + ' »'}), h('p', {id: 'rmsg', text: 'Recherche dans toute la mémoire…'}));
+  const wikiBox = h('div', {class: 'results'});
+  if (titles.length) wikiBox.append(h('h2', {class: 'display', text: 'Pages du wiki'}), ...titles.map((p) => hitLink(pageHref(p.path), 'Page du wiki' + (p.updated ? ' · mise à jour le ' + frDate(p.updated) : ''), p.title, p.summary)));
+  const moreBox = h('div', {class: 'results'});
+  show([head, wikiBox, moreBox]);
+  const res = await call('/search?q=' + encodeURIComponent(q) + '&limit=8');
+  if (seq !== S.seq) return;
+  const msg = $('#rmsg');
+  if (res.status !== 200) { msg.textContent = (titles.length ? 'Titres seulement. ' : '') + failText(res); return; }
+  const shown = new Set(titles.map((p) => p.path));
+  const notes = (Array.isArray(res.data.notes) ? res.data.notes : []).filter((n) => !shown.has(mdPath(n.path)));
+  const passages = Array.isArray(res.data.passages) ? res.data.passages : [];
+  const wikiNotes = notes.filter((n) => /^knowledge\//.test(n.path));
+  const journal = notes.filter((n) => !/^knowledge\//.test(n.path));
+  if (wikiNotes.length) {
+    if (!titles.length) wikiBox.append(h('h2', {class: 'display', text: 'Pages du wiki'}));
+    wikiBox.append(...wikiNotes.map((n) => hitLink(pageHref(n.path), kindOf(n.path), n.title || n.path, plain(n.summary || n.extract))));
+  }
+  if (journal.length) moreBox.append(h('h2', {class: 'display', text: 'Dans le journal'}), ...journal.map((n) => hitLink(pageHref(n.path), kindOf(n.path), n.title || n.path, plain(n.extract || n.summary))));
+  if (passages.length) moreBox.append(h('h2', {class: 'display', text: 'Dans les documents'}), ...passages.map((p) => hitLink(p.path ? pageHref(p.path) : '#/', kindOf(String(p.path || '')), p.title || p.path || 'Document', plain(p.text))));
+  const n = titles.length + wikiNotes.length + journal.length + passages.length;
+  msg.textContent = n ? plural(n, 'résultat', 'résultats') + '.' : 'Aucun résultat. Essayer d’autres mots, plus simples.';
+}
+function hitLink(href, kind, title, text) {
+  return h('a', {class: 'hit', href: href}, h('span', {class: 'k', text: kind}), h('span', {class: 't', text: title}),
+           text ? h('span', {class: 's', text: cut(text, 320)}) : null);
+}
+
+// ---- Suggestions sous le champ de recherche ----
+function renderSuggest() {
+  const q = el.q.value.trim();
+  if (!q || !S.loaded) { closeSuggest(); return; }
+  S.sugg = titleMatches(q, 7).map((p) => ({href: pageHref(p.path), t: p.title, s: p.summary}));
+  S.sugg.push({href: '#/q/' + encodeURIComponent(q), t: 'Chercher « ' + q + ' » dans toute la mémoire', s: '', all: true});
+  S.active = -1;
+  el.suggest.replaceChildren(...S.sugg.map((x, i) => h('li', {role: 'option', id: 'sg' + i, class: x.all ? 'all' : null, 'aria-selected': 'false',
+    on: {mousedown: (e) => { e.preventDefault(); go(x.href); }}},
+    h('span', {class: 't', text: x.t}), x.s ? h('span', {class: 's', text: x.s}) : null)));
+  el.suggest.hidden = false;
+  el.q.setAttribute('aria-expanded', 'true');
+}
+function closeSuggest() { el.suggest.hidden = true; el.q.setAttribute('aria-expanded', 'false'); el.q.removeAttribute('aria-activedescendant'); S.active = -1; }
+function moveSuggest(d) {
+  if (el.suggest.hidden) return;
+  S.active = (S.active + d + S.sugg.length) % S.sugg.length;
+  el.suggest.querySelectorAll('li').forEach((li, i) => li.setAttribute('aria-selected', String(i === S.active)));
+  el.q.setAttribute('aria-activedescendant', 'sg' + S.active);
+  const li = document.getElementById('sg' + S.active);
+  if (li) li.scrollIntoView({block: 'nearest'});
+}
+function go(href) { closeSuggest(); el.q.blur(); if (location.hash === href) route(); else location.hash = href; }
+
+// ---- Texte des fiches : Markdown construit par h() et textContent seulement ----
+function splitFront(text) {
+  const front = Object.create(null);
+  if (!text.startsWith('---\n')) return {front: front, body: text};
+  const lines = text.split('\n');
+  let end = -1;
+  for (let i = 1; i < lines.length; i++) if (lines[i].replace(/\r$/, '') === '---') { end = i; break; }
+  if (end < 0) return {front: front, body: text};
+  for (const raw of lines.slice(1, end)) {
+    const m = /^([^:\s][^:]*):\s*(.*)$/.exec(raw.replace(/\r$/, ''));
+    if (!m) continue;
+    let v = m[2].trim();
+    if (v.length >= 2 && (v[0] === '"' || v[0] === "'") && v[v.length - 1] === v[0]) v = v.slice(1, -1);
+    front[m[1].trim()] = v;
+  }
+  return {front: front, body: lines.slice(end + 1).join('\n')};
+}
+function slug(s, used) {
+  let b = fold(s).replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'section';
+  let x = b, i = 2;
+  while (used.has(x)) x = b + '-' + (i++);
+  used.add(x);
+  return x;
+}
+function cells(line) { return line.trim().replace(/^\||\|$/g, '').split('|').map((c) => c.trim()); }
+function renderMarkdown(text, toc) {
+  const out = document.createDocumentFragment();
+  const lines = String(text || '').replace(/\r/g, '').split('\n');
+  const used = new Set();
+  let para = [];
+  const flush = () => { if (para.length) out.append(h('p', {}, inline(para.join(' ')))); para = []; };
+  let i = 0;
+  while (i < lines.length) {
+    const line = lines[i];
+    if (/^```/.test(line)) {
+      flush();
+      const code = [];
+      i++;
+      while (i < lines.length && !/^```/.test(lines[i])) { code.push(lines[i]); i++; }
+      i++;
+      out.append(h('pre', {}, h('code', {text: code.join('\n')})));
+      continue;
+    }
+    if (line.trim() === '') { flush(); i++; continue; }
+    const hd = /^(#{1,6})\s+(.*)$/.exec(line);
+    if (hd) {
+      flush();
+      const n = Math.min(Math.max(hd[1].length, 2), 4);
+      const raw = hd[2].trim();
+      const label = HEADINGS[raw.toLowerCase()] || raw;
+      const id = slug(label, used);
+      out.append(h('h' + n, {id: id, class: n < 4 ? 'display' : null}, inline(label)));
+      if (n <= 3) toc.push({id: id, text: plain(label), level: n});
+      i++;
+      continue;
+    }
+    if (/^(---|\*\*\*|___)\s*$/.test(line)) { flush(); out.append(h('hr')); i++; continue; }
+    if (/^\s*[-*+]\s+/.test(line)) {
+      flush();
+      const items = [];
+      while (i < lines.length && /^\s*[-*+]\s+/.test(lines[i])) { items.push(lines[i].replace(/^\s*[-*+]\s+/, '')); i++; }
+      out.append(h('ul', {}, items.map((t) => h('li', {}, inline(t)))));
+      continue;
+    }
+    if (/^\s*\d+[.)]\s+/.test(line)) {
+      flush();
+      const items = [];
+      while (i < lines.length && /^\s*\d+[.)]\s+/.test(lines[i])) { items.push(lines[i].replace(/^\s*\d+[.)]\s+/, '')); i++; }
+      out.append(h('ol', {}, items.map((t) => h('li', {}, inline(t)))));
+      continue;
+    }
+    if (/^>/.test(line)) {
+      flush();
+      const q = [];
+      while (i < lines.length && /^>/.test(lines[i])) { q.push(lines[i].replace(/^>\s?/, '')); i++; }
+      out.append(h('blockquote', {}, h('p', {}, inline(q.join(' ')))));
+      continue;
+    }
+    if (/^\s*\|/.test(line)) {
+      flush();
+      const rows = [];
+      while (i < lines.length && /^\s*\|/.test(lines[i])) { rows.push(lines[i]); i++; }
+      const sep = rows.length > 1 && /^\s*\|?\s*:?-{2,}/.test(rows[1]);
+      const head = sep ? cells(rows[0]) : null;
+      const bodyRows = (sep ? rows.slice(2) : rows).map(cells);
+      out.append(h('div', {class: 'tblwrap'}, h('table', {},
+        head ? h('thead', {}, h('tr', {}, head.map((c) => h('th', {}, inline(c))))) : null,
+        h('tbody', {}, bodyRows.map((r) => h('tr', {}, r.map((c) => h('td', {}, inline(c)))))))));
+      continue;
+    }
+    para.push(line.trim());
+    i++;
+  }
+  flush();
+  return out;
+}
+// Une seule passe : code, [[cible]], image, lien, adresse nue, gras, italique.
+const INLINE = /`([^`]+)`|\[\[([^\]|]+)(?:\|([^\]]*))?\]\]|!\[([^\]]*)\]\(([^)\s]+)\)|\[([^\]]+)\]\(([^)\s]+)\)|(https?:\/\/[^\s<>"]+)|\*\*([^*\s](?:[^*]*[^*\s])?)\*\*|\*([^*\s](?:[^*]*[^*\s])?)\*/g;
+function inline(text) {
+  const s = String(text || '');
+  const re = new RegExp(INLINE.source, 'g');
+  const out = [];
+  let last = 0, m;
+  while ((m = re.exec(s)) !== null) {
+    if (m.index > last) out.push(s.slice(last, m.index));
+    last = re.lastIndex;
+    if (m[1] !== undefined) out.push(h('code', {text: m[1]}));
+    else if (m[2] !== undefined) {
+      const target = m[2].trim(), label = (m[3] || '').trim();
+      if (target.startsWith('originals/')) out.push(label || target.split('/').pop());
+      else if (target) {
+        const p = mdPath(target), e = S.byPath.get(p);
+        out.push(h('a', {class: 'wl', href: pageHref(p), 'data-path': p,
+                         text: label || (e ? e.title : /^daily\//.test(p) ? kindOf(p) : p.split('/').pop().replace(/\.md$/, ''))}));
+      } else if (label) out.push(label);
+    } else if (m[4] !== undefined) { if (m[4]) out.push(m[4]); }
+    else if (m[6] !== undefined) out.push(isHttp(m[7]) ? h('a', {href: m[7], target: '_blank', rel: 'noopener noreferrer', text: m[6]}) : m[6]);
+    else if (m[8] !== undefined) {
+      let url = m[8];
+      const tail = /[.,;:!?)]+$/.exec(url);
+      if (tail) url = url.slice(0, url.length - tail[0].length);
+      re.lastIndex = m.index + url.length;
+      last = re.lastIndex;
+      out.push(h('a', {href: url, target: '_blank', rel: 'noopener noreferrer', text: url}));
+    } else if (m[9] !== undefined) out.push(h('strong', {text: m[9]}));
+    else if (m[10] !== undefined) out.push(h('em', {text: m[10]}));
+  }
+  if (last < s.length) out.push(s.slice(last));
+  return out;
+}
+
+// ---- Démarrage ----
+let indexReady;
+function init() {
+  try { S.token = localStorage.getItem('brain-token') || ''; } catch (e) { S.token = ''; }
+  if (THEME === 'tetraox') {
+    el.mark.replaceWith(h('img', {class: 'logo', src: '/wiki/assets/tetraox-logo.png', alt: 'Tetraox', width: '591', height: '107'}));
+  }
+  el.filter.addEventListener('input', renderNav);
+  el.menu.addEventListener('click', openSide);
+  el.close.addEventListener('click', closeSide);
+  el.scrim.addEventListener('click', closeSide);
+  el.q.addEventListener('input', renderSuggest);
+  el.q.addEventListener('focus', () => { if (el.q.value.trim()) renderSuggest(); });
+  el.q.addEventListener('blur', () => setTimeout(closeSuggest, 120));
+  el.q.addEventListener('keydown', (e) => {
+    if (e.key === 'ArrowDown') { e.preventDefault(); moveSuggest(1); }
+    else if (e.key === 'ArrowUp') { e.preventDefault(); moveSuggest(-1); }
+    else if (e.key === 'Escape') { closeSuggest(); }
+    else if (e.key === 'Enter') {
+      e.preventDefault();
+      const q = el.q.value.trim();
+      if (S.active >= 0 && S.sugg[S.active]) go(S.sugg[S.active].href);
+      else if (q) go('#/q/' + encodeURIComponent(q));
+    }
+  });
+  document.addEventListener('keydown', (e) => {
+    const t = e.target;
+    const typing = t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA');
+    if (e.key === '/' && !typing && !e.metaKey && !e.ctrlKey) { e.preventDefault(); el.q.focus(); }
+    if (e.key === 'Escape') closeSide();
+  });
+  window.addEventListener('hashchange', () => {
+    // Une ancre interne (#az-B, #l-essentiel) n'est pas une route : elle ne change pas de vue.
+    if (/^#\//.test(location.hash) || !location.hash) route();
+  });
+  renderNav();
+  indexReady = loadIndex();
+  indexReady.then(() => { if (S.route && S.route.name === 'page') markCurrent(); });
+  route();
+}
+init();
+})();
+</script>
+</body>
+</html>
