@@ -72,6 +72,14 @@ class PowerTest(unittest.TestCase):
         self.timer.assert_not_called()
 
 
+class BootIdTest(unittest.TestCase):
+    def test_ping_donne_l_identifiant_de_demarrage(self):
+        client = TestClient(admin_app.app)
+        with mock.patch.object(admin_app, "read_env", return_value={"ADMIN_OPEN": "true"}), \
+             mock.patch.object(admin_app, "boot_id", return_value="abc"):
+            self.assertEqual(client.get("/api/ping").json(), {"ok": True, "auth": "open", "boot": "abc"})
+
+
 class PowerPageTest(unittest.TestCase):
     def test_touches_dans_la_page(self):
         html = (ADMIN_DIR / "static" / "index.html").read_text(encoding="utf-8")

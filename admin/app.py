@@ -138,9 +138,21 @@ async def check_token(request: Request, call_next):
     return await call_next(request)
 
 
+BOOT_ID = Path("/proc/sys/kernel/random/boot_id")
+
+
+def boot_id() -> str:
+    """Identifiant du demarrage de l hote (le meme dans le conteneur) : il change a chaque redemarrage."""
+    try:
+        return BOOT_ID.read_text(encoding="utf-8").strip()
+    except OSError:
+        return ""
+
+
 @app.get("/api/ping")
 def ping() -> dict:
-    return {"ok": True, "auth": "open" if read_env().get("ADMIN_OPEN", "") == "true" else "token"}
+    return {"ok": True, "auth": "open" if read_env().get("ADMIN_OPEN", "") == "true" else "token",
+            "boot": boot_id()}
 
 
 # ---------------------------------------------------------------- status

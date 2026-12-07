@@ -447,6 +447,7 @@ function renderPower() {
 }
 async function powerGo(action, force) {
   A.power.sending = true; A.power.msg = null; renderPower();
+  const before = action === 'reboot' ? await bootId() : null;
   try {
     await api('/power/' + action, {method: 'POST', body: {force: force}});
   } catch (e) {
@@ -457,17 +458,21 @@ async function powerGo(action, force) {
   }
   A.power = {done: action};
   renderPower();
-  if (action === 'reboot') waitBack();
+  if (action === 'reboot') waitBack(before);
 }
-async function waitBack() {
-  // La box s'arrête puis revient : on attend qu'elle ne réponde plus, puis qu'elle réponde de nouveau.
-  let gone = false;
+async function bootId() {
+  // Appel borné à 4 secondes : une connexion restée ouverte vers la box arrêtée ne bloque pas l'attente.
+  const ctl = new AbortController(), t = setTimeout(() => ctl.abort(), 4000);
+  try { const r = await fetch('/api/ping', {cache: 'no-store', signal: ctl.signal}); return r.ok ? ((await r.json()).boot || '') : null; }
+  catch (e) { return null; }
+  finally { clearTimeout(t); }
+}
+async function waitBack(before) {
+  // La box est revenue quand le système répond avec un autre identifiant de démarrage.
   for (let i = 0; i < 120; i++) {
-    await new Promise((r) => setTimeout(r, 5000));
-    let up = false;
-    try { up = (await fetch('/api/ping', {cache: 'no-store'})).ok; } catch (e) { up = false; }
-    if (!up) gone = true;
-    if (gone && up) { A.power.back = true; renderPower(); loadStatus(); return; }
+    await new Promise((r) => setTimeout(r, 3000));
+    const now = await bootId();
+    if (now && before && now !== before) { A.power.back = true; renderPower(); loadStatus(); return; }
   }
 }
 
