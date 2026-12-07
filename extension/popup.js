@@ -26,7 +26,7 @@ function show(cls, head, lines, busy) {
     (busy ? '<div class="track"><div></div></div>' : '');
 }
 
-// « nautilus.local », « http://nautilus.local/ » -> « http://nautilus.local »
+// « memory.local », « http://memory.local/ » -> « http://memory.local »
 function normalize(value) {
   let text = String(value || '').trim();
   if (!text) return '';

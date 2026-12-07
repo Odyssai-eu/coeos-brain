@@ -22,7 +22,7 @@ struct ClipRequest: Sendable {
 }
 
 enum BoxClient {
-    static let defaultHost = "http://nautilus.local"
+    static let defaultHost = "http://memory.local"
     static let adminPort = 8080
 
     /// « 1.0 (build 3) », lu dans le bundle qui execute ce code.
@@ -33,7 +33,7 @@ enum BoxClient {
         return "\(short) (build \(build))"
     }
 
-    /// « nautilus.local », « http://nautilus.local/ » -> composants http://nautilus.local
+    /// « memory.local », « http://memory.local/ » -> composants http://memory.local
     static func base(_ host: String) -> URLComponents? {
         var text = host.trimmingCharacters(in: .whitespacesAndNewlines)
         if text.isEmpty { text = defaultHost }

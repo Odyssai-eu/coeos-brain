@@ -1019,9 +1019,9 @@ function renderLiens() {
   }
   const s = A.status;
   const url = 'http://' + HOST + ':3001/' + ((s && s.brain_user) || 'utilisateur') + '/' + ((s && s.vault_repo) || 'shared-memory') + '.git';
-  // L'app Safari vise nautilus.local par défaut ; l'extension Chrome servie par
-  // la box vise la box elle-même (admin/app.py, /extension/chrome.zip).
-  const autreBox = HOST !== 'nautilus.local';
+  // L'app Safari vise memory.local, l'adresse standard d'une box ; l'extension
+  // Chrome servie par la box vise la box elle-même (admin/app.py, /extension/chrome.zip).
+  const autreBox = HOST !== 'memory.local';
   paint($('#liens'), [
     h('section', {class: 'plate'}, h('h2', {text: 'Extension du navigateur'}),
       h('p', {class: 'lead', text: 'Un clic sur l’icône « Mémoriser » envoie à la box la page ouverte, telle que vous la voyez, sans ouvrir de fenêtre.'}),

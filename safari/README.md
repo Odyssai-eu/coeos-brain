@@ -20,10 +20,12 @@ la page elle-même. Une vidéo YouTube est lue par ses sous-titres.
   ne porte pas d'en-tête `Origin` : la box la voit comme une requête locale, sans
   réglage particulier.
 - `Shared (App)/` : la fenêtre de l'app, qui dit si l'extension est activée et si
-  la box `nautilus.local` répond.
+  la box `memory.local` répond.
 
 L'adresse de la box est un réglage du panneau (bouton « Réglages »), par défaut
-`http://nautilus.local`. Toujours un nom en `.local`, jamais une adresse IP.
+`http://memory.local`, l'adresse standard d'une box. Une box qui porte un autre
+nom se règle une fois dans le panneau. Toujours un nom en `.local`, jamais une
+adresse IP.
 
 ## Installation sur le Mac
 
@@ -46,7 +48,9 @@ version. Pour la construire soi-même, il faut Xcode :
    hors App Store que si son app est signée Developer ID **et** notariée. Sans
    elle, l'extension n'apparaît pas dans les réglages.
 2. Si macOS demande l'accès au réseau local pour « Coeos Memoriser » : Autoriser.
-   La fenêtre de l'app doit afficher « Box joignable : nautilus.local ».
+   La fenêtre de l'app doit afficher « Box joignable : memory.local » (pour une
+   box d'un autre nom, ce message ne compte pas : régler son adresse dans le
+   panneau au premier clic).
 3. Safari › Réglages › Extensions : cocher « Mémoriser ». Si elle n'y est pas,
    quitter Safari et le rouvrir.
 4. Dans Réglages › Extensions › Mémoriser, autoriser l'extension sur tous les
@@ -83,7 +87,7 @@ sur un appareil.
 ## En cas de problème
 
 - « La box ne répond pas » : la box est éteinte, hors du réseau, ou l'adresse du
-  réglage est fausse. Ouvrir l'app : elle dit si `nautilus.local` répond.
+  réglage est fausse. Ouvrir l'app : elle dit si `memory.local` répond.
 - « L'administration de la box … n'a pas donné le jeton » : la box n'est pas en
   mode ouvert, ou son administration (port 8080) est arrêtée.
 - « Bouton non reconnu » : le jeton a été régénéré entre deux requêtes ;

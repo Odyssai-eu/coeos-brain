@@ -12,7 +12,7 @@ Ce dossier est l'extension web, commune aux deux navigateurs :
 - **Safari** : empaqueté dans l'app `../safari/` ; l'envoi passe par la partie
   native de l'extension (voir `../safari/README.md`).
 
-`config.js` porte l'adresse par défaut, `http://nautilus.local`. La box réécrit
+`config.js` porte l'adresse par défaut, `http://memory.local`. La box réécrit
 cette ligne dans le zip qu'elle sert : l'extension téléchargée depuis une box
 vise cette box. L'adresse se change dans le panneau, bouton « Réglages ».
 

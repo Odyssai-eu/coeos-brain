@@ -52,18 +52,18 @@ class ExtensionDownloadTest(unittest.TestCase):
         self.assertIn('const DEFAULT_HOST = "http://x\\";alert(1)//";', config)
 
     def test_safari_absent_404(self):
-        self.assertEqual(self.get("/extension/safari.zip", "nautilus.local:8080").status_code, 404)
+        self.assertEqual(self.get("/extension/safari.zip", "memory.local:8080").status_code, 404)
 
     def test_safari_present(self):
         path = self.tmp / "Coeos-Memoriser.zip"
         path.write_bytes(b"PK\x05\x06" + b"\0" * 18)
         with mock.patch.object(admin_app, "SAFARI_ZIP", path):
-            response = self.get("/extension/safari.zip", "nautilus.local:8080")
+            response = self.get("/extension/safari.zip", "memory.local:8080")
         self.assertEqual(response.status_code, 200)
         self.assertIn("Coeos-Memoriser.zip", response.headers["content-disposition"])
 
     def test_nom_sans_port(self):
-        self.assertEqual(admin_app._host_name("nautilus.local:8080"), "nautilus.local")
+        self.assertEqual(admin_app._host_name("memory.local:8080"), "memory.local")
         self.assertEqual(admin_app._host_name("[::1]:8080"), "[::1]")
         self.assertEqual(admin_app._host_name("memory.local"), "memory.local")
 

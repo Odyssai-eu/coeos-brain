@@ -15,7 +15,7 @@ typealias PlatformViewController = NSViewController
 
 let extensionBundleIdentifier = "eu.odyssai.coeos-memoriser.Extension"
 // Adresse par defaut de l'extension ; celle du popup peut differer (ses reglages).
-let defaultBoxURL = URL(string: "http://nautilus.local/health")!
+let defaultBoxURL = URL(string: "http://memory.local/health")!
 
 func appVersion() -> String {
     let info = Bundle.main.infoDictionary ?? [:]
