@@ -820,9 +820,11 @@ function renderConfig() {
       provs, h('div', {class: 'btns', style: 'margin-top:12px'}, btn('Ajouter un fournisseur', 'ghost', provAdd))),
     ...roles,
     h('section', {class: 'plate', id: 'cfgsave'}),
-    h('section', {class: 'plate', id: 'actuplate'})]);
+    h('section', {class: 'plate', id: 'actuplate'}),
+    h('section', {class: 'plate', id: 'graphplate'})]);
   renderCfgSave();
   if (A.actu) renderActu(); else loadActu();
+  if (A.graph) renderGraph(); else loadGraph();
   ROLES.forEach((r) => loadModels(r.id));
 }
 
@@ -967,6 +969,86 @@ async function saveActu() {
   } catch (e) { A.actuMsg = {ok: false, text: 'Non enregistré : ' + e.message}; }
   A.actuBusy = false;
   renderActu();
+}
+
+/* ---- Graphe de code : dépôts d'une forge suivis par la gateway ---- */
+async function loadGraph() {
+  try {
+    A.graph = await api('/codegraph');
+    A.graph.reposText = (A.graph.repos || []).join('\n');
+    A.graph.tokenText = '';
+    A.graphErr = '';
+  } catch (e) { A.graphErr = e.message; }
+  renderGraph();
+}
+function renderGraph() {
+  const box = $('#graphplate');
+  if (!box) return;
+  const X = A.graph;
+  if (!X) {
+    paint(box, [h('h2', {text: 'Graphe de code'}), h('p', {class: A.graphErr ? 'msg ko' : 'msg dim',
+      text: A.graphErr ? 'Réglages illisibles : ' + A.graphErr : 'Lecture des réglages…'})]);
+    return;
+  }
+  paint(box, [
+    h('div', {class: 'row'},
+      h('div', {class: 'grow'}, h('h2', {text: 'Graphe de code', style: 'margin:0'}),
+        h('p', {class: 'help', text: 'Pour les projets de code : la box suit des dépôts de votre forge et répond aux agents sur leur structure (outils graph_explain et graph_path). Éteint, rien ne tourne.'})),
+      h('div', {class: 'end'},
+        h('span', {class: 'pill ' + (X.enabled ? 'up' : 'idle'), text: X.enabled ? 'allumé' : 'éteint'}),
+        btn(X.enabled ? 'Éteindre' : 'Allumer', 'ghost small', () => { X.enabled = !X.enabled; renderGraph(); }))),
+    field('graph_forge', 'Adresse de la forge',
+      h('input', {id: 'graph_forge', type: 'text', autocomplete: 'off', spellcheck: 'false', placeholder: 'http://forge.local:3000',
+                  value: X.forge || '', on: {input: (e) => { X.forge = e.target.value; }}})),
+    h('div', {style: 'margin-top:12px'}, field('graph_token', 'Jeton de lecture',
+      h('input', {id: 'graph_token', type: 'password', autocomplete: 'off', spellcheck: 'false', value: X.tokenText || '',
+                  on: {input: (e) => { X.tokenText = e.target.value; }}}),
+      X.has_token ? 'Un jeton est enregistré.' : 'Aucun jeton enregistré (dépôts publics seulement).')),
+    X.has_token ? h('div', {class: 'btns'}, btn('Effacer le jeton', 'ghost small', () => saveGraph(true), {disabled: A.graphBusy})) : null,
+    h('div', {style: 'margin-top:12px'}, field('graph_repos', 'Dépôts suivis',
+      h('textarea', {id: 'graph_repos', rows: 4, spellcheck: 'false', autocomplete: 'off', placeholder: 'Propriétaire/Dépôt',
+                     on: {input: (e) => { X.reposText = e.target.value; }}}, X.reposText || ''),
+      'Un par ligne, sous la forme Propriétaire/Dépôt.')),
+    h('div', {class: 'btns'}, btn(A.graphBusy ? 'Enregistrement…' : 'Enregistrer', 'act', () => saveGraph(false), {disabled: A.graphBusy})),
+    msgEl(A.graphMsg),
+    graphStatus(X)]);
+}
+// Etat tenu par la gateway ; une ligne par depot, puis une ligne par branche.
+function graphStatus(X) {
+  if (!X.enabled) return null;
+  if (!X.status) return h('p', {class: 'help', text: 'État indisponible pour l’instant.'});
+  const repos = Array.isArray(X.status.repos) ? X.status.repos : [];
+  return h('div', {style: 'margin-top:16px'}, repos.map((r) => {
+    const kids = [h('strong', {text: String(r.repo || '')})];
+    if (r.error) kids.push(h('p', {class: 'msg ko', text: String(r.error)}));
+    const branches = Array.isArray(r.branches) ? r.branches : [];
+    if (!branches.length && !r.error) kids.push(h('p', {class: 'help', text: 'Première synchronisation en cours.'}));
+    branches.forEach((b) => kids.push(h('p', {class: 'help', text: graphLine(b)})));
+    return h('div', {style: 'margin-top:8px'}, kids);
+  }));
+}
+function graphLine(b) {
+  if (b.error) return String(b.branch || '') + ' : ' + String(b.error);
+  const commit = String(b.commit || '').slice(0, 10);
+  const built = String(b.built_at || '').slice(0, 16).replace('T', ' ');
+  const nodes = b.nodes === undefined || b.nodes === null ? '' : b.nodes + ' nœuds';
+  return [b.branch, commit, built, nodes].filter(Boolean).map(String).join(' · ');
+}
+async function saveGraph(clearToken) {
+  const X = A.graph;
+  A.graphBusy = true; A.graphMsg = null; renderGraph();
+  const body = {enabled: X.enabled, forge: String(X.forge || '').trim(), repos: String(X.reposText || '').split('\n')};
+  const token = String(X.tokenText || '').trim();
+  if (token) body.token = token;
+  if (clearToken === true) body.clear_token = true;
+  let saved = null;
+  try {
+    saved = await api('/codegraph', {method: 'POST', body: body});
+    A.graphMsg = {ok: true, text: clearToken === true ? 'Jeton effacé.'
+      : (saved.codegraph.enabled ? 'Enregistré. La synchronisation part dans la minute.' : 'Enregistré. Le graphe de code est éteint.')};
+  } catch (e) { A.graphMsg = {ok: false, text: 'Non enregistré : ' + e.message}; }
+  A.graphBusy = false;
+  if (saved) await loadGraph(); else renderGraph();
 }
 
 /* ================= Raccourcis ================= */

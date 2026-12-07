@@ -92,9 +92,13 @@ services:
       - WORKERS=${WORKERS:-1}
       # Fuseau du journal (daily/AAAA-MM-JJ.md) tenu par l outil memory_capture
       - TZ=${TZ:-Europe/Paris}
+      # Dossier des graphes de code (codegraph.py)
+      - GRAPH_DIR=/graphs
     volumes:
       - .:/brain:ro
       - ${VAULT_DIR:?VAULT_DIR manquant dans .env}:/vault
+      # graphes de code : donnees derivees, reconstruites depuis la forge
+      - graph-data:/graphs
     ports:
       - "80:8000"
 
@@ -135,3 +139,4 @@ volumes:
   lightrag-data:
   embedder-models:
   postgres-data:
+  graph-data:

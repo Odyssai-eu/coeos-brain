@@ -1,6 +1,7 @@
 """Tests de gateway/mcp_http.py : protocole MCP, outils, Host/Origin, route HTTP.
 
-memory et intake sont remplaces par de faux modules : aucun reseau, aucune base.
+memory, intake et codegraph sont remplaces par de faux modules : aucun reseau,
+aucune base, aucun fichier de graphe.
 """
 from __future__ import annotations
 
@@ -22,12 +23,38 @@ class ToolError(Exception):
 # Faux modules installes AVANT l'import de mcp_http (intake importe la base),
 # puis retires : mcp_http garde ses references, les autres fichiers de tests
 # du meme processus importent les vrais modules.
+class GraphError(Exception):
+    """Substitut de codegraph.GraphError."""
+
+
 fake_memory = types.ModuleType("memory")
 fake_memory.ToolError = ToolError
 fake_intake = types.ModuleType("intake")
-_vrais = {nom: sys.modules.get(nom) for nom in ("memory", "intake", "mcp_http")}
+fake_codegraph = types.ModuleType("codegraph")
+fake_codegraph.TOOL_NAMES = ("graph_explain", "graph_path")
+fake_codegraph.TOOLS = [
+    {"name": "graph_explain", "description": "Explique un symbole du graphe.",
+     "inputSchema": {"type": "object",
+                     "properties": {"depot": {"type": "string"}, "nom": {"type": "string"},
+                                    "branche": {"type": "string"}},
+                     "required": ["depot", "nom"], "additionalProperties": False}},
+    {"name": "graph_path", "description": "Chemin entre deux symboles.",
+     "inputSchema": {"type": "object",
+                     "properties": {"depot": {"type": "string"}, "a": {"type": "string"},
+                                    "b": {"type": "string"}, "branche": {"type": "string"}},
+                     "required": ["depot", "a", "b"], "additionalProperties": False}},
+]
+fake_codegraph.GraphError = GraphError
+fake_codegraph.enabled = mock.Mock(return_value=False)
+fake_codegraph.instructions = mock.Mock(return_value="")
+fake_codegraph.explain = mock.Mock(return_value="")
+fake_codegraph.path = mock.Mock(return_value="")
+GRAPH_PHRASE = "Graphe de code : graph_explain et graph_path décrivent les dépôts."
+_vrais = {nom: sys.modules.get(nom)
+          for nom in ("memory", "intake", "codegraph", "mcp_http")}
 sys.modules["memory"] = fake_memory
 sys.modules["intake"] = fake_intake
+sys.modules["codegraph"] = fake_codegraph
 sys.modules.pop("mcp_http", None)
 
 import config  # noqa: E402
@@ -71,6 +98,15 @@ class FakesMixin:
         patcher = mock.patch.object(mcp_http, "_wiki_subjects", self.wiki_subjects)
         patcher.start()
         self.addCleanup(patcher.stop)
+        # graphe de code eteint par defaut : seuls les tests du graphe l allument
+        self.graph_enabled = mock.Mock(return_value=False)
+        self.graph_instructions = mock.Mock(return_value="")
+        self.explain = mock.Mock(return_value="texte graphe")
+        self.path = mock.Mock(return_value="texte chemin")
+        fake_codegraph.enabled = self.graph_enabled
+        fake_codegraph.instructions = self.graph_instructions
+        fake_codegraph.explain = self.explain
+        fake_codegraph.path = self.path
 
 
 class HostRefusalTests(unittest.TestCase):
@@ -613,6 +649,130 @@ class RouteTests(FakesMixin, unittest.TestCase):
         response = client.post("/mcp", json={"jsonrpc": "2.0", "id": 1, "method": "ping"})
         self.assertEqual(response.status_code, 200)
         self.assertEqual(response.json()["result"], {})
+
+
+class GraphOffTests(FakesMixin, unittest.IsolatedAsyncioTestCase):
+    """Graphe de code desactive : le serveur se comporte exactement comme avant."""
+
+    async def test_tools_list_inchange(self):
+        reply = await mcp_http.handle({"id": 20, "method": "tools/list"})
+        self.assertIs(reply["result"]["tools"], mcp_http.TOOLS)
+        self.assertEqual([tool["name"] for tool in reply["result"]["tools"]],
+                         ["memory_search", "memory_read", "memory_capture", "memory_ingest"])
+
+    async def test_graph_explain_inconnu(self):
+        reply = await mcp_http.handle({"id": 21, "method": "tools/call",
+                                       "params": {"name": "graph_explain",
+                                                  "arguments": {"depot": "O/R", "nom": "x"}}})
+        self.assertEqual(reply["error"], {"code": -32602,
+                                          "message": "unknown tool: graph_explain"})
+        self.explain.assert_not_called()
+
+    async def test_graph_path_inconnu_dans_call_tool(self):
+        result = await mcp_http.call_tool("graph_path", {"depot": "O/R", "a": "a", "b": "b"})
+        self.assertEqual(result, {"content": [{"type": "text", "text": "unknown tool: graph_path"}],
+                                  "isError": True})
+        self.path.assert_not_called()
+
+    async def test_initialize_instructions_inchangees(self):
+        self.graph_instructions.return_value = ""
+        reply = await mcp_http.handle({"id": 22, "method": "initialize"})
+        self.assertEqual(reply["result"]["instructions"], mcp_http.INSTRUCTIONS)
+
+
+class GraphOnTests(FakesMixin, unittest.IsolatedAsyncioTestCase):
+    """Graphe de code active : deux outils de plus, appelables."""
+
+    def setUp(self):
+        super().setUp()
+        self.graph_enabled.return_value = True
+        self.graph_instructions.return_value = GRAPH_PHRASE
+
+    async def call(self, name, arguments=None):
+        reply = await mcp_http.handle({"jsonrpc": "2.0", "id": 1, "method": "tools/call",
+                                       "params": {"name": name, "arguments": arguments}})
+        self.assertIn("result", reply)
+        return reply["result"]
+
+    async def test_tools_list_six_outils(self):
+        reply = await mcp_http.handle({"id": 23, "method": "tools/list"})
+        names = [tool["name"] for tool in reply["result"]["tools"]]
+        self.assertEqual(names, ["memory_search", "memory_read", "memory_capture",
+                                 "memory_ingest", "graph_explain", "graph_path"])
+        self.assertEqual(len(mcp_http.TOOLS), 4)
+
+    async def test_tools_list_avec_sujets_et_graphe(self):
+        self.wiki_subjects.return_value = "A ; B"
+        reply = await mcp_http.handle({"id": 24, "method": "tools/list"})
+        tools = reply["result"]["tools"]
+        self.assertEqual(len(tools), 6)
+        self.assertTrue(tools[0]["description"].endswith(
+            mcp_http.SUBJECTS_INTRO + "A ; B" + mcp_http.SUBJECTS_OUTRO))
+        self.assertEqual(tools[4:], fake_codegraph.TOOLS)
+
+    async def test_initialize_finit_par_la_phrase_du_graphe(self):
+        reply = await mcp_http.handle({"id": 25, "method": "initialize"})
+        self.assertEqual(reply["result"]["instructions"],
+                         mcp_http.INSTRUCTIONS + " " + GRAPH_PHRASE)
+
+    async def test_graph_explain_sans_branche(self):
+        result = await self.call("graph_explain", {"depot": "O/R", "nom": "x"})
+        self.assertEqual(result, {"content": [{"type": "text", "text": "texte graphe"}],
+                                  "isError": False})
+        self.explain.assert_called_once_with("O/R", "x", "")
+
+    async def test_graph_explain_avec_branche(self):
+        await self.call("graph_explain", {"depot": "O/R", "nom": "x", "branche": "main"})
+        self.explain.assert_called_once_with("O/R", "x", "main")
+
+    async def test_graph_explain_branche_null(self):
+        await self.call("graph_explain", {"depot": "O/R", "nom": "x", "branche": None})
+        self.explain.assert_called_once_with("O/R", "x", "")
+
+    async def test_graph_path(self):
+        result = await self.call("graph_path", {"depot": "O/R", "a": "a", "b": "b"})
+        self.assertFalse(result["isError"])
+        self.path.assert_called_once_with("O/R", "a", "b", "")
+
+    async def test_graph_path_avec_branche(self):
+        await self.call("graph_path", {"depot": "O/R", "a": "a", "b": "b", "branche": "dev"})
+        self.path.assert_called_once_with("O/R", "a", "b", "dev")
+
+    async def test_graph_depot_absent(self):
+        result = await self.call("graph_explain", {"nom": "x"})
+        self.assertTrue(result["isError"])
+        self.assertEqual(result["content"][0]["text"], "depot est obligatoire.")
+        self.explain.assert_not_called()
+
+    async def test_graph_branche_pas_chaine(self):
+        result = await self.call("graph_explain", {"depot": "O/R", "nom": "x", "branche": 5})
+        self.assertTrue(result["isError"])
+        self.assertEqual(result["content"][0]["text"], "branche doit être une chaîne.")
+        self.explain.assert_not_called()
+
+    async def test_graph_error_message_inchange(self):
+        self.explain.side_effect = GraphError("Dépôt inconnu : X.")
+        result = await self.call("graph_explain", {"depot": "X", "nom": "x"})
+        self.assertEqual(result, {"content": [{"type": "text", "text": "Dépôt inconnu : X."}],
+                                  "isError": True})
+
+
+class GraphRouteTests(FakesMixin, unittest.TestCase):
+    def setUp(self):
+        super().setUp()
+        self.graph_enabled.return_value = True
+        app = FastAPI()
+        app.include_router(mcp_http.router)
+        self.client = TestClient(app)
+        patcher = mock.patch.object(config, "get", side_effect=lambda key, default="": default)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+
+    def test_tools_list_via_http_six_outils(self):
+        response = self.client.post("/mcp", json={"jsonrpc": "2.0", "id": 1,
+                                                  "method": "tools/list"})
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(len(response.json()["result"]["tools"]), 6)
 
 
 if __name__ == "__main__":

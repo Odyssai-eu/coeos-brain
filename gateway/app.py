@@ -15,6 +15,7 @@ from contextlib import asynccontextmanager
 from datetime import datetime
 
 import actu
+import codegraph
 import config
 import db
 import clip
@@ -122,6 +123,8 @@ async def lifespan(_app: FastAPI):
     sync_stop, _sync = vaultsync.start()
     # Actualites : releve horaire des flux regles dans l administration (actu.py).
     actu_stop, _actu = actu.start()
+    # Graphes de code des depots de la forge, reconstruits en arriere-plan (codegraph.py).
+    graph_stop, _graph = codegraph.start()
     log.info("gateway prete, %d worker(s)", config.WORKERS)
     try:
         yield
@@ -129,6 +132,7 @@ async def lifespan(_app: FastAPI):
         stop.set()
         sync_stop.set()
         actu_stop.set()
+        graph_stop.set()
 
 
 app = FastAPI(title="brain-gateway", docs_url=None, redoc_url=None,
@@ -139,6 +143,7 @@ app.include_router(sessions.router)
 app.include_router(home.router)
 app.include_router(wikisite.router)
 app.include_router(actu.router)
+app.include_router(codegraph.router)
 
 
 @app.middleware("http")

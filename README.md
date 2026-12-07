@@ -355,6 +355,40 @@ l'extension). `/mcp` refuse un en-tête `Host` qui n'est ni une adresse IP, ni
 un nom local (`*.local`, nom sans point), ni `BRAIN_HOST`, et toute requête
 venue d'une page web d'une autre origine.
 
+## Graphe de code
+
+Module éteint par défaut, pour les projets de code. Allumé dans
+l'administration (onglet Modèles, carte « Graphe de code »), il suit des dépôts
+d'une forge git et ajoute deux outils au serveur MCP. Éteint, rien ne tourne
+et les outils n'existent pas.
+
+Réglages (`runtime/codegraph.json`, écrits par la page) : adresse de la forge,
+jeton de lecture (jamais rendu par l'API ; vide pour des dépôts publics) et
+liste des dépôts, un `Propriétaire/Dépôt` par ligne.
+
+Chaque minute, la gateway demande à la forge le dernier commit de chaque
+branche (`git ls-remote`). Pour une branche qui a bougé, elle clone ce commit,
+lance `graphify update` (AST seulement, sans modèle) et range le graphe dans le
+volume `graph-data` avec son commit. Une branche supprimée sur la forge perd
+son graphe. Le graphe ne connaît que ce qui est poussé.
+
+| Outil | Rôle |
+|---|---|
+| `graph_explain(depot, nom, branche)` | où vit un symbole, un fichier ou un nœud, et ses liens (appels, imports, contenus) |
+| `graph_path(depot, a, b, branche)` | plus court chemin entre deux symboles ou fichiers |
+
+`branche` est facultative (branche par défaut du dépôt). Chaque réponse
+commence par le commit du graphe : l'agent le compare à son propre `HEAD` avant
+de citer une ligne. Un dépôt ou une branche inconnus rendent une erreur qui
+liste ceux qui sont suivis. Aucun agent ne déclenche une construction.
+
+L'état (commit et date de chaque branche, erreurs) se lit dans la carte de
+l'administration, ou sur `GET /graph/status` de la gateway.
+
+graphify embarque numpy 2 : sur un hôte sous x86-64-v2 (Mac mini 2010), le
+module est à laisser éteint. Non vérifié sur ce matériel ; éteint, graphify
+n'est jamais lancé.
+
 ## Mises à jour
 
 La box exécute une **version étiquetée** (`vX.Y.Z`) de ce dépôt. La page

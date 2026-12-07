@@ -24,6 +24,7 @@ from contextlib import asynccontextmanager
 from pathlib import Path
 
 import actu
+import codegraph
 import hotspot
 import providers
 import update
@@ -369,6 +370,36 @@ async def actu_set(request: Request) -> dict:
     except actu.ActuError as exc:
         raise HTTPException(400, str(exc))
     return {"saved": True, "actu": data}
+
+
+def _graph_status() -> dict | None:
+    """Etat du graphe de code tenu par la gateway ; None si elle ne repond pas."""
+    try:
+        try:
+            headers = {"X-Admin-Token": admin_token()}
+        except HTTPException:
+            headers = {}
+        return update.http_json(update.GATEWAY_URL + "/graph/status", headers=headers, timeout=3)
+    except Exception:
+        return None
+
+
+@app.get("/api/codegraph")
+def codegraph_get() -> dict:
+    return {**codegraph.public(codegraph.load(BRAIN_DIR)), "status": _graph_status()}
+
+
+@app.post("/api/codegraph")
+async def codegraph_set(request: Request) -> dict:
+    body = await request.json()
+    if not isinstance(body, dict):
+        raise HTTPException(400, "objet JSON attendu")
+    try:
+        data = codegraph.merge(body, codegraph.load(BRAIN_DIR))
+        codegraph.save(BRAIN_DIR, data)
+    except codegraph.CodegraphError as exc:
+        raise HTTPException(400, str(exc))
+    return {"saved": True, "codegraph": codegraph.public(data)}
 
 
 @app.get("/api/providers/{provider_id}/models")

@@ -3,12 +3,15 @@
 Route POST /mcp : une requete JSON-RPC ou un lot. Pas de SSE, pas de session.
 Quatre outils : memory_search, memory_read, memory_capture (memory, synchrone,
 dans un thread) et memory_ingest (intake, asynchrone).
+Quand codegraph.enabled() est vrai, deux outils de graphe de code s ajoutent
+(graph_explain, graph_path).
 La description de memory_search et les instructions annoncent les sujets du wiki.
 """
 from __future__ import annotations
 
 import logging
 
+import codegraph
 import config
 import intake
 import memory
@@ -149,6 +152,13 @@ def instructions_with(subjects: str) -> str:
     return INSTRUCTIONS + SUBJECTS_INTRO + subjects + SUBJECTS_OUTRO
 
 
+def instructions_with_graph(text: str, graph: str) -> str:
+    """Instructions suivies de la phrase du graphe de code, quand elle existe."""
+    if not graph:
+        return text
+    return text + " " + graph
+
+
 class _BadArgs(Exception):
     """Argument absent ou de mauvais type : message court, rendu en isError."""
 
@@ -225,18 +235,33 @@ async def _dispatch(name: str, args: dict) -> str:
         content = _text_arg(args, "content")
         source = _text_arg(args, "source", required=False, default="chat") or "chat"
         return await run_in_threadpool(memory.capture, content, source)
+    if name == "graph_explain":
+        return await run_in_threadpool(
+            codegraph.explain, _text_arg(args, "depot"), _text_arg(args, "nom"),
+            _text_arg(args, "branche", required=False, default=""))
+    if name == "graph_path":
+        return await run_in_threadpool(
+            codegraph.path, _text_arg(args, "depot"), _text_arg(args, "a"),
+            _text_arg(args, "b"), _text_arg(args, "branche", required=False, default=""))
     return await _ingest(args)
+
+
+async def _tool_accepted(name: object) -> bool:
+    """Outil connu : ceux de la memoire, et ceux du graphe quand il est active."""
+    if name in TOOL_NAMES:
+        return True
+    return name in codegraph.TOOL_NAMES and await run_in_threadpool(codegraph.enabled)
 
 
 async def call_tool(name: str, args: dict) -> dict:
     """Execute un outil MCP. Ne leve jamais : toute erreur devient isError."""
-    if name not in TOOL_NAMES:
+    if not await _tool_accepted(name):
         return _result("unknown tool: %s" % (name,), True)
     if not isinstance(args, dict):
         return _result("arguments doit être un objet.", True)
     try:
         text = await _dispatch(name, args)
-    except (_BadArgs, memory.ToolError) as exc:
+    except (_BadArgs, memory.ToolError, codegraph.GraphError) as exc:
         return _result(str(exc), True)
     except HTTPException as exc:
         return _result(str(exc.detail), True)
@@ -268,20 +293,24 @@ async def handle(msg: object) -> dict | None:
     if method == "initialize":
         requested = params.get("protocolVersion")
         subjects = await run_in_threadpool(_wiki_subjects)
+        graph = await run_in_threadpool(codegraph.instructions)
         result = {
             "protocolVersion": requested if requested in PROTOCOLS else PROTOCOLS[0],
             "capabilities": {"tools": {}},
             "serverInfo": {"name": SERVER_NAME, "version": VERSION},
-            "instructions": instructions_with(subjects),
+            "instructions": instructions_with_graph(instructions_with(subjects), graph),
         }
     elif method == "ping":
         result = {}
     elif method == "tools/list":
         subjects = await run_in_threadpool(_wiki_subjects)
-        result = {"tools": tools_with(subjects)}
+        tools = tools_with(subjects)
+        if await run_in_threadpool(codegraph.enabled):
+            tools = tools + codegraph.TOOLS
+        result = {"tools": tools}
     elif method == "tools/call":
         name = params.get("name")
-        if name not in TOOL_NAMES:
+        if not await _tool_accepted(name):
             return _error(mid, -32602, "unknown tool: %s" % (name,))
         arguments = params.get("arguments")
         if arguments is None:
