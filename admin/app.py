@@ -87,6 +87,22 @@ def nmcli(*args: str, timeout: int = 60) -> str:
     return r.stdout
 
 
+# Eteindre et redemarrer l hote : logind, par le bus D-Bus systeme deja monte pour nmcli.
+# Le conteneur tourne en root, que logind autorise sans demander de mot de passe.
+POWER = {"poweroff": "PowerOff", "reboot": "Reboot"}
+POWER_CAN = {"poweroff": "CanPowerOff", "reboot": "CanReboot"}
+POWER_DELAY = 2   # secondes : la page recoit sa reponse avant que la box ne s arrete
+
+
+def logind(method: str, *args: str) -> str:
+    r = subprocess.run(["busctl", "--system", "call", "org.freedesktop.login1",
+                        "/org/freedesktop/login1", "org.freedesktop.login1.Manager", method, *args],
+                       capture_output=True, text=True, timeout=20)
+    if r.returncode != 0:
+        raise HTTPException(502, f"logind : {r.stderr.strip()[:300]}")
+    return r.stdout.strip()
+
+
 def docker(*args: str) -> str:
     r = subprocess.run(["docker", *args], capture_output=True, text=True,
                        timeout=60)
@@ -429,6 +445,30 @@ def _update_status() -> dict:
     return update.write_status(
         BRAIN_DIR, state="failed", error="La mise à jour s'est interrompue.",
         message="Consulter .update.log dans le dossier de la box.")
+
+
+@app.post("/api/power/{action}")
+async def power(action: str, request: Request) -> dict:
+    """Eteint ou redemarre la box. Refuse pendant une mise a jour ; pendant un traitement,
+    demande une confirmation (force)."""
+    if action not in POWER:
+        raise HTTPException(404, "action inconnue")
+    try:
+        body = await request.json()
+    except ValueError:
+        body = {}
+    force = isinstance(body, dict) and body.get("force") is True
+    if _update_status().get("state") == "running":
+        raise HTTPException(409, "Une mise à jour est en cours : attendre qu'elle soit finie.")
+    if not force:
+        reason = update.busy_reason(BRAIN_DIR)
+        if reason:
+            raise HTTPException(409, f"La box travaille encore ({reason}).")
+    if logind(POWER_CAN[action]) != 's "yes"':
+        raise HTTPException(502, "Le système refuse cette demande.")
+    threading.Timer(POWER_DELAY, logind, args=(POWER[action], "b", "false")).start()
+    log.warning("alimentation : %s demande depuis la page", action)
+    return {"accepted": True, "action": action}
 
 
 @app.get("/api/update")

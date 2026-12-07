@@ -262,6 +262,7 @@ const ROLES = [
 ];
 
 const A = {
+  power: {},
   token: '', tab: 'etat',
   status: null, statusErr: '',
   upd: {}, updLost: false, updBusy: false, updConfirm: false, updTimer: null,
@@ -409,7 +410,65 @@ function renderEtat() {
           h('div', {class: 'sub', text: (x.tech ? x.tech + ' · ' : '') + x.raw})),
         h('span', {class: 'pill ' + x.pill[0], text: x.pill[1]}));
     }))) : null;
-  paint(box, [h('section', {class: 'plate'}, win), svc]);
+  paint(box, [h('section', {class: 'plate'}, win), h('section', {class: 'plate', id: 'powerplate'}), svc]);
+  renderPower();
+}
+
+/* ---- Alimentation : éteindre ou redémarrer la box ---- */
+const POWER_TXT = {
+  poweroff: {key: 'Éteindre', ask: 'Éteindre la box ? La mémoire, le wiki et les actualités s’arrêtent. Pour la rallumer, appuyer sur son bouton.',
+             done: 'La box s’éteint. Attendre une minute avant de la débrancher.'},
+  reboot: {key: 'Redémarrer', ask: 'Redémarrer la box ? Elle revient d’elle-même en deux à trois minutes.',
+           done: 'La box redémarre…'},
+};
+function renderPower() {
+  const box = $('#powerplate');
+  if (!box) return;
+  const P = A.power;
+  const nodes = [h('h2', {text: 'Alimentation'})];
+  if (P.done) {
+    nodes.push(h('p', {class: 'msg ' + (P.back ? 'ok' : 'dim'), role: 'status',
+      text: P.back ? 'La box est de nouveau là.' : POWER_TXT[P.done].done}));
+    if (P.back) nodes.push(h('div', {class: 'btns'}, btn('Fermer', 'ghost small', () => { A.power = {}; renderPower(); })));
+  } else if (P.ask) {
+    nodes.push(h('div', {class: 'confirm'},
+      h('p', {text: P.busy ? P.busy + ' L’arrêter maintenant interrompt ce travail ; il reprendra au démarrage.' : POWER_TXT[P.ask].ask}),
+      h('div', {class: 'btns'},
+        btn(P.sending ? 'Envoi…' : (P.busy ? POWER_TXT[P.ask].key + ' quand même' : POWER_TXT[P.ask].key), 'act', () => powerGo(P.ask, !!P.busy), {disabled: P.sending}),
+        btn('Annuler', 'ghost', () => { A.power = {}; renderPower(); }, {disabled: P.sending}))));
+  } else {
+    nodes.push(h('p', {class: 'lead', text: 'Pour éteindre la box sans la débrancher, ou la redémarrer si quelque chose ne répond plus.'}),
+      h('div', {class: 'btns'},
+        btn('Redémarrer', 'ghost', () => { A.power = {ask: 'reboot'}; renderPower(); }),
+        btn('Éteindre', 'ghost danger', () => { A.power = {ask: 'poweroff'}; renderPower(); })));
+  }
+  nodes.push(msgEl(P.msg));
+  paint(box, nodes);
+}
+async function powerGo(action, force) {
+  A.power.sending = true; A.power.msg = null; renderPower();
+  try {
+    await api('/power/' + action, {method: 'POST', body: {force: force}});
+  } catch (e) {
+    const busy = /travaille encore/.test(e.message);
+    A.power = {ask: action, busy: busy ? e.message : '', msg: busy ? null : {ok: false, text: 'Refusé : ' + e.message}};
+    renderPower();
+    return;
+  }
+  A.power = {done: action};
+  renderPower();
+  if (action === 'reboot') waitBack();
+}
+async function waitBack() {
+  // La box s'arrête puis revient : on attend qu'elle ne réponde plus, puis qu'elle réponde de nouveau.
+  let gone = false;
+  for (let i = 0; i < 120; i++) {
+    await new Promise((r) => setTimeout(r, 5000));
+    let up = false;
+    try { up = (await fetch('/api/ping', {cache: 'no-store'})).ok; } catch (e) { up = false; }
+    if (!up) gone = true;
+    if (gone && up) { A.power.back = true; renderPower(); loadStatus(); return; }
+  }
 }
 
 async function loadStatus() {
