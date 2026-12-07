@@ -130,6 +130,11 @@ class HomePageStaticTest(unittest.TestCase):
         self.assertIn("fetch('/cd', {redirect: 'manual'})", self.html)
         self.assertIn("el.cd.hidden = r.type !== 'opaqueredirect';", self.html)
 
+    def test_lien_vers_les_actualites_cache_si_eteintes(self):
+        self.assertIn('<a id="actu" class="key" href="/wiki#/actu" hidden>', self.html)
+        self.assertIn('<span class="lbl">Actu</span></a>', self.html)
+        self.assertIn("el.actu.hidden = !d.enabled;", self.html)
+
     def test_lien_permanent_vers_le_wiki(self):
         self.assertIn('<a id="wiki" class="key" href="/wiki">', self.html)
         self.assertIn('<span class="lbl">Wiki</span></a>', self.html)

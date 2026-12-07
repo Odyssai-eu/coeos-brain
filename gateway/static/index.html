@@ -373,6 +373,9 @@ span.ttl { font-weight:550; }
         <a id="wiki" class="key" href="/wiki">
           <svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 19a9 9 0 0 1 9 0a9 9 0 0 1 9 0"/><path d="M3 6a9 9 0 0 1 9 0a9 9 0 0 1 9 0"/><path d="M3 6l0 13"/><path d="M12 6l0 13"/><path d="M21 6l0 13"/></svg>
           <span class="lbl">Wiki</span></a>
+        <a id="actu" class="key" href="/wiki#/actu" hidden>
+          <svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M16 6h3a1 1 0 0 1 1 1v11a2 2 0 0 1 -4 0v-13a1 1 0 0 0 -1 -1h-10a1 1 0 0 0 -1 1v12a3 3 0 0 0 3 3h11"/><path d="M8 8l4 0"/><path d="M8 12l4 0"/><path d="M8 16l4 0"/></svg>
+          <span class="lbl">Actu</span></a>
         <a id="cd" class="key" href="/cd" hidden>
           <svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 12m-9 0a9 9 0 1 0 18 0a9 9 0 1 0 -18 0"/><path d="M12 12m-1 0a1 1 0 1 0 2 0a1 1 0 1 0 -2 0"/><path d="M7 12a5 5 0 0 1 5 -5"/><path d="M12 17a5 5 0 0 0 5 -5"/></svg>
           <span class="lbl">Lecteur de CD</span></a>
@@ -480,7 +483,7 @@ const S = {
 };
 
 const el = {
-  host: $('#host'), admin: $('#admin'), cd: $('#cd'), banner: $('#banner'),
+  host: $('#host'), admin: $('#admin'), cd: $('#cd'), actu: $('#actu'), banner: $('#banner'),
   tokenbar: $('#tokenbar'), tokeninput: $('#tokeninput'), tokensave: $('#tokensave'),
   tokenmsg: $('#tokenmsg'), drop: $('#drop'), file: $('#file'), photo: $('#photo'),
   kFile: $('#k-file'), kPhoto: $('#k-photo'), kUrl: $('#k-url'), kText: $('#k-text'),
@@ -1696,6 +1699,11 @@ function init() {
   // Le lien du lecteur de CD ne se montre que si le module est allumé : /cd renvoie alors ailleurs.
   fetch('/cd', {redirect: 'manual'})
     .then(r => { el.cd.hidden = r.type !== 'opaqueredirect'; })
+    .catch(() => {});
+  // Le lien des actualités ne se montre que si la rubrique Actu est allumée.
+  fetch('/actu', {cache: 'no-store', headers: S.token ? {'X-Admin-Token': S.token} : {}})
+    .then(r => r.ok ? r.json() : {})
+    .then(d => { el.actu.hidden = !d.enabled; })
     .catch(() => {});
 
   let saved = '';
