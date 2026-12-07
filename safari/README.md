@@ -35,15 +35,18 @@ Il faut Xcode.
    ~/Claude/code/coeos-brain/safari/build.sh
    ```
 
-   Le script construit l'app, la signe avec le certificat Developer ID, l'installe
-   dans `~/Applications/Coeos Memoriser.app` et l'ouvre. Il finit par
-   `OK -> … v1.0 (build N)`.
+   Le script construit l'app, la signe avec le certificat Developer ID, la fait
+   notariser par Apple (clé App Store Connect de `~/.appstoreconnect`, quelques
+   minutes), l'installe dans `/Applications/Coeos Memoriser.app` et l'ouvre. Il
+   finit par `OK -> … v1.0 (build N), notariee`.
+
+   La notarisation est indispensable : Safari n'affiche une extension installée
+   hors App Store que si son app est signée Developer ID **et** notariée. Sans
+   elle, l'extension n'apparaît pas dans les réglages.
 2. Si macOS demande l'accès au réseau local pour « Coeos Memoriser » : Autoriser.
    La fenêtre de l'app doit afficher « Box joignable : nautilus.local ».
-3. Safari › Réglages › Extensions : cocher « Mémoriser ».
-   Si elle n'apparaît pas : Safari › Réglages › Avancées › cocher « Afficher les
-   fonctionnalités pour les développeurs web », puis menu Développement › cocher
-   « Autoriser les extensions non signées », et revenir aux Extensions.
+3. Safari › Réglages › Extensions : cocher « Mémoriser ». Si elle n'y est pas,
+   quitter Safari et le rouvrir.
 4. Dans Réglages › Extensions › Mémoriser, autoriser l'extension sur tous les
    sites web. Sans cela, Safari demande l'accès au premier clic sur chaque site ;
    refusé, seule l'adresse part.
@@ -52,6 +55,11 @@ Il faut Xcode.
 
 Vérification : ouvrir un article, cliquer sur l'icône. Le panneau affiche « Page
 mémorisée » ; l'article est trouvable dans la mémoire quelques minutes plus tard.
+
+Sans notarisation (`build.sh --no-notarize`, ou un Mac sans le certificat), il
+faut activer Safari › Réglages › Avancées › « Afficher les fonctionnalités pour
+les développeurs web », puis Développement › « Autoriser les extensions non
+signées », à refaire à chaque lancement de Safari.
 
 Mise à jour : relancer `build.sh`. Le numéro de build augmente à chaque fois ;
 la version (fichier `VERSION`) change à chaque évolution. Le numéro s'affiche dans
