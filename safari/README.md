@@ -11,9 +11,9 @@ la page elle-même. Une vidéo YouTube est lue par ses sous-titres.
 
 ## Comment ça marche
 
-- `extension/` : l'extension web (manifeste, `popup.html`, `popup.js`). Le popup
-  lit l'adresse, le titre et le HTML de l'onglet, puis les passe à la partie
-  native de l'extension.
+- `../extension/` : l'extension web, commune à Safari et Chrome (manifeste,
+  `popup.html`, `popup.js`, `config.js`). Le popup lit l'adresse, le titre et le
+  HTML de l'onglet ; dans Safari, il les passe à la partie native de l'extension.
 - `Shared (Extension)/BoxClient.swift` : la partie native. Elle lit le jeton du
   bouton dans l'administration de la box (`GET :8080/api/pin`), puis poste la page
   sur `POST /clip`, la même porte que le favori « Mémoriser ». Une requête native
@@ -27,7 +27,9 @@ L'adresse de la box est un réglage du panneau (bouton « Réglages »), par dé
 
 ## Installation sur le Mac
 
-Il faut Xcode.
+Le plus simple : administration de la box, onglet Raccourcis, « Télécharger pour
+Safari ». La box sert l'app notariée de `dist/Coeos-Memoriser.zip`, celle de sa
+version. Pour la construire soi-même, il faut Xcode :
 
 1. Dans le Terminal :
 
@@ -61,7 +63,8 @@ faut activer Safari › Réglages › Avancées › « Afficher les fonctionnali
 les développeurs web », puis Développement › « Autoriser les extensions non
 signées », à refaire à chaque lancement de Safari.
 
-Mise à jour : relancer `build.sh`. Le numéro de build augmente à chaque fois ;
+Mise à jour : relancer `build.sh`, puis committer `dist/Coeos-Memoriser.zip`
+pour que la prochaine version de la box distribue cette app. Le numéro de build augmente à chaque fois ;
 la version (fichier `VERSION`) change à chaque évolution. Le numéro s'affiche dans
 la fenêtre de l'app et au bas du panneau après un envoi.
 

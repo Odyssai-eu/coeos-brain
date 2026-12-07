@@ -1,10 +1,13 @@
 // Mémoriser : un clic sur l'icône envoie la page ouverte à la box coeos-brain.
-// Le popup lit la page (adresse, titre, HTML tel que Safari l'affiche, y compris
-// derrière une connexion), puis la remet à la partie native de l'extension, qui
-// la poste sur /clip de la box. Passer par le natif évite l'en-tête Origin
-// étranger et le CORS : la box voit une requête locale ordinaire.
+// Le popup lit la page (adresse, titre, HTML tel que le navigateur l'affiche, y
+// compris derrière une connexion), puis la poste sur /clip de la box avec le
+// jeton du bouton, lu dans l'administration (:8080/api/pin).
+// Safari : l'envoi passe par la partie native de l'extension (BoxClient.swift).
+// Chrome : le popup envoie lui-même ; ses permissions d'hôte lèvent le CORS.
+// DEFAULT_HOST vient de config.js.
 const api = globalThis.browser || globalThis.chrome;
-const DEFAULT_HOST = 'http://nautilus.local';
+const SAFARI = api.runtime.getURL('').startsWith('safari-web-extension:');
+const ADMIN_PORT = 8080;
 const HTML_MAX = 15 * 1024 * 1024;   // au-delà, l'adresse seule part (la box télécharge)
 
 const box = document.getElementById('box');
@@ -58,10 +61,51 @@ async function readPage(tab) {
   }
 }
 
+// Chrome : même travail que BoxClient.swift, depuis le popup.
+async function postToBox(host, payload) {
+  const base = new URL(host);
+  const admin = new URL(base);
+  admin.port = String(ADMIN_PORT);
+  admin.pathname = '/api/pin';
+  const label = base.hostname;
+  let token;
+  try {
+    const r = await fetch(admin, {cache: 'no-store'});
+    const obj = await r.json().catch(() => ({}));
+    if (r.status !== 200 || !obj.token) {
+      return {error: `L’administration de la box (${label}:${ADMIN_PORT}) n’a pas donné le jeton du bouton (réponse ${r.status}).`};
+    }
+    token = obj.token;
+  } catch (e) {
+    return {error: `La box ${label} ne répond pas : ${(e && e.message) || e}`};
+  }
+  try {
+    const r = await fetch(new URL('/clip', base), {
+      method: 'POST',
+      headers: {'Content-Type': 'application/json', 'X-Clip-Token': token},
+      body: JSON.stringify(payload),
+    });
+    const body = await r.json().catch(() => ({error: `réponse illisible de la box (${r.status})`}));
+    return {status: r.status, body};
+  } catch (e) {
+    return {error: `La box ${label} ne répond pas : ${(e && e.message) || e}`};
+  }
+}
+
+// Chrome n'accorde d'office que les noms en .local ; une autre adresse demande
+// la permission, au moment où elle est enregistrée (geste de l'utilisateur).
+async function allowHost(host) {
+  if (SAFARI || !api.permissions) return true;
+  const u = new URL(host);
+  if (u.protocol === 'http:' && u.hostname.endsWith('.local')) return true;
+  // Appel direct, sans attente avant : Chrome exige le geste de l'utilisateur.
+  return api.permissions.request({origins: [u.protocol + '//' + u.hostname + '/*']});
+}
+
 function report(reply, payload) {
   if (!reply || reply.error) {
     show('ko', 'La box ne répond pas', [
-      (reply && reply.error) || 'Pas de réponse de la partie native de l’extension.',
+      (reply && reply.error) || 'Pas de réponse de l’extension.',
       'Vérifier que la box est allumée, sur le même réseau, et son adresse dans les réglages.']);
     return false;
   }
@@ -98,10 +142,13 @@ async function run() {
   show('', 'Envoi à la box', [payload.title || payload.url], true);
   let reply;
   try {
-    reply = await api.runtime.sendNativeMessage('eu.odyssai.coeos-memoriser', {action: 'clip', host, ...payload});
+    reply = SAFARI
+      ? await api.runtime.sendNativeMessage('eu.odyssai.coeos-memoriser', {action: 'clip', host, ...payload})
+      : await postToBox(host, payload);
   } catch (e) {
     reply = {error: String((e && e.message) || e)};
   }
+  if (!SAFARI && !reply.version) reply.version = api.runtime.getManifest().version;
   if (reply && reply.version) where.textContent = host.replace(/^https?:\/\//, '') + ' · v' + reply.version;
   if (report(reply, payload)) closeTimer = setTimeout(() => window.close(), 3500);
 }
@@ -118,6 +165,10 @@ form.addEventListener('submit', async (e) => {
   const host = normalize(input.value);
   if (!host) { input.setCustomValidity('Adresse invalide'); input.reportValidity(); return; }
   input.setCustomValidity('');
+  if (!(await allowHost(host))) {
+    show('ko', 'Réglage non enregistré', ['Le navigateur n’a pas autorisé l’extension à joindre ' + host + '.']);
+    return;
+  }
   await api.storage.local.set({host});
   form.hidden = true;
   where.textContent = host.replace(/^https?:\/\//, '');

@@ -2,7 +2,9 @@
 
 Protege les portes ecrites pour un navigateur ou un harness (/mcp, /clip) contre
 le DNS rebinding (un nom de domaine etranger qui pointe vers la box) et contre
-les pages web tierces (Origin different de l hote demande). Pur, sans reseau.
+les pages web tierces (Origin different de l hote demande). L extension
+« Memoriser » de Chrome envoie l origine chrome-extension://<id> : aucune page
+web ne peut s en donner une, elle est acceptee. Pur, sans reseau.
 """
 from __future__ import annotations
 
@@ -14,6 +16,8 @@ from urllib.parse import urlsplit
 # la box. .local (mDNS), .lan et .home (routeurs grand public), .internal (reserve
 # par l'ICANN), .home.arpa (RFC 8375), .localdomain.
 LOCAL_SUFFIXES = (".local", ".lan", ".home", ".internal", ".home.arpa", ".localdomain")
+# Origines des extensions de navigateur (Chrome et ses derives).
+EXTENSION_SCHEMES = ("chrome-extension",)
 
 def _host_name(value: str) -> str:
     """Nom d'hote seul, en minuscules, sans port ni point final."""
@@ -56,7 +60,10 @@ def host_refusal(host_header: str | None, origin_header: str | None,
     if origin.lower() == "null":
         return "origine refusee : %s" % origin
     try:
-        origin_name = (urlsplit(origin).hostname or "").rstrip(".")
+        parts = urlsplit(origin)
+        if parts.scheme.lower() in EXTENSION_SCHEMES and parts.hostname:
+            return None
+        origin_name = (parts.hostname or "").rstrip(".")
     except ValueError:
         return "origine refusee : %s" % origin
     if not origin_name or origin_name != name:

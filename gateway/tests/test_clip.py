@@ -252,6 +252,11 @@ class PostClipTests(RouteBase):
         response = self.post(headers=dict(GOOD_HEADERS, Origin="http://testserver"))
         self.assertEqual(response.status_code, 200)
 
+    def test_origine_extension_chrome_acceptee(self):
+        response = self.post(headers=dict(
+            GOOD_HEADERS, Origin="chrome-extension://lngadighglbnfeimgmllacnbppoodlnc"))
+        self.assertEqual(response.status_code, 200)
+
     def test_mauvais_content_type_415(self):
         response = self.post(headers=dict(GOOD_HEADERS, **{"Content-Type": "text/plain"}))
         self.assertEqual(response.status_code, 415)

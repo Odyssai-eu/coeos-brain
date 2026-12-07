@@ -75,25 +75,31 @@
           "name": "Resources",
           "children": [
             {
-              "path": "../extension/popup.js",
+              "path": "../../extension/config.js",
               "target-membership": [
                 "Coeos Memoriser Extension (iOS)/resources",
                 "Coeos Memoriser Extension (macOS)/resources",
               ],
             }, {
-              "path": "../extension/images",
+              "path": "../../extension/popup.js",
               "target-membership": [
                 "Coeos Memoriser Extension (iOS)/resources",
                 "Coeos Memoriser Extension (macOS)/resources",
               ],
             }, {
-              "path": "../extension/popup.html",
+              "path": "../../extension/images",
               "target-membership": [
                 "Coeos Memoriser Extension (iOS)/resources",
                 "Coeos Memoriser Extension (macOS)/resources",
               ],
             }, {
-              "path": "../extension/manifest.json",
+              "path": "../../extension/popup.html",
+              "target-membership": [
+                "Coeos Memoriser Extension (iOS)/resources",
+                "Coeos Memoriser Extension (macOS)/resources",
+              ],
+            }, {
+              "path": "../../extension/manifest.json",
               "target-membership": [
                 "Coeos Memoriser Extension (iOS)/resources",
                 "Coeos Memoriser Extension (macOS)/resources",

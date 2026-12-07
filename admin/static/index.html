@@ -174,6 +174,7 @@ code { font:12.5px ui-monospace,Menlo,Consolas,monospace; color:var(--txt); }
 code.cmd { display:block; margin:6px 0; padding:9px 11px; background:var(--window);
            border:1px solid var(--line); border-radius:10px; overflow-x:auto; white-space:nowrap; user-select:all; }
 a.pin { cursor:grab; }
+.plate h3 { font-size:14px; font-weight:650; margin:16px 0 4px; }
 .links { display:grid; grid-template-columns:repeat(auto-fit, minmax(220px, 1fr)); gap:8px; }
 
 @media (max-width:620px) {
@@ -1018,7 +1019,26 @@ function renderLiens() {
   }
   const s = A.status;
   const url = 'http://' + HOST + ':3001/' + ((s && s.brain_user) || 'utilisateur') + '/' + ((s && s.vault_repo) || 'shared-memory') + '.git';
+  // L'app Safari vise nautilus.local par défaut ; l'extension Chrome servie par
+  // la box vise la box elle-même (admin/app.py, /extension/chrome.zip).
+  const autreBox = HOST !== 'nautilus.local';
   paint($('#liens'), [
+    h('section', {class: 'plate'}, h('h2', {text: 'Extension du navigateur'}),
+      h('p', {class: 'lead', text: 'Un clic sur l’icône « Mémoriser » envoie à la box la page ouverte, telle que vous la voyez, sans ouvrir de fenêtre.'}),
+      h('h3', {text: 'Safari, sur Mac'}),
+      h('div', {class: 'btns'}, h('a', {class: 'btn act', href: '/extension/safari.zip', download: 'Coeos-Memoriser.zip', text: 'Télécharger pour Safari'})),
+      h('ol', {class: 'steps'},
+        h('li', {text: 'Ouvrir le fichier téléchargé : l’app « Coeos Memoriser » apparaît. La glisser dans le dossier Applications, puis l’ouvrir une fois.'}),
+        h('li', {text: 'Dans Safari : Réglages, Extensions, cocher « Mémoriser » et l’autoriser sur tous les sites web.'}),
+        autreBox ? h('li', {text: 'Au premier clic sur l’icône, bouton Réglages du panneau : saisir l’adresse http://' + HOST + ', puis Enregistrer.'}) : null),
+      h('h3', {text: 'Chrome'}),
+      h('div', {class: 'btns'}, h('a', {class: 'btn act', href: '/extension/chrome.zip', download: 'Memoriser-Chrome.zip', text: 'Télécharger pour Chrome'})),
+      h('ol', {class: 'steps'},
+        h('li', {text: 'Décompresser le fichier et ranger le dossier « Memoriser-Chrome » à un endroit où il restera : Chrome le relit à chaque démarrage.'}),
+        h('li', {}, 'Ouvrir la page ', h('code', {text: 'chrome://extensions'}), ', activer « Mode développeur » en haut à droite.'),
+        h('li', {text: 'Cliquer sur « Charger l’extension non empaquetée » et choisir le dossier « Memoriser-Chrome ».'}),
+        h('li', {text: 'Épingler l’icône : bouton des extensions (pièce de puzzle) dans la barre d’outils, puis l’épingle à côté de « Mémoriser ».'})),
+      h('p', {class: 'help', text: 'Mise à jour : après une mise à jour de la box, télécharger de nouveau. Safari : remplacer l’app dans Applications. Chrome : remplacer le dossier, puis cliquer sur la flèche de rechargement de l’extension dans chrome://extensions.'})),
     h('section', {class: 'plate'}, h('h2', {text: 'Bouton du navigateur'}), ...pin),
     h('section', {class: 'plate'}, h('h2', {text: 'Obsidian'}),
       h('p', {class: 'lead', text: 'Pour lire les notes, le journal et les documents de la box dans Obsidian, sur votre ordinateur.'}),

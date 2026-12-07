@@ -127,6 +127,19 @@ class HostRefusalTests(unittest.TestCase):
         self.assertEqual(mcp_http.host_refusal("memory.local", "http://other.local"),
                          "origine refusee : http://other.local")
 
+    def test_origine_extension_chrome_acceptee(self):
+        self.assertIsNone(mcp_http.host_refusal(
+            "nautilus.local", "chrome-extension://lngadighglbnfeimgmllacnbppoodlnc"))
+
+    def test_origine_extension_hote_etranger_refuse(self):
+        self.assertEqual(mcp_http.host_refusal(
+            "evil.example.com", "chrome-extension://lngadighglbnfeimgmllacnbppoodlnc"),
+            "hote refuse : evil.example.com")
+
+    def test_origine_extension_sans_id_refusee(self):
+        self.assertEqual(mcp_http.host_refusal("nautilus.local", "chrome-extension://"),
+                         "origine refusee : chrome-extension://")
+
     def test_origine_null_refusee(self):
         self.assertEqual(mcp_http.host_refusal("memory.local", "null"),
                          "origine refusee : null")

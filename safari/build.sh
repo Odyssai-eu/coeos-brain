@@ -6,6 +6,7 @@
 #   ./build.sh                 construit, notarise, installe, lance l'app
 #   ./build.sh --no-open       idem sans lancer l'app
 #   ./build.sh --no-notarize   sans notarisation (Safari exigera les extensions non signees)
+# Notariee, l'app est aussi rangee dans dist/Coeos-Memoriser.zip, que la box sert.
 set -euo pipefail
 cd "$(dirname "$0")"
 
@@ -91,6 +92,11 @@ if [ "$NOTARIZE" -eq 1 ]; then
   xcrun notarytool submit "$ZIP" "${NOTARY[@]}" --wait --timeout 30m | tee "$WORK/notary.log"
   grep -q "status: Accepted" "$WORK/notary.log" || { echo "notarisation refusee" >&2; exit 1; }
   xcrun stapler staple "$APP"
+  # Copie servie par la box (onglet Raccourcis, /extension/safari.zip) : a
+  # committer pour que la prochaine version de la box la distribue.
+  mkdir -p dist
+  rm -f dist/Coeos-Memoriser.zip
+  ditto -c -k --keepParent "$APP" dist/Coeos-Memoriser.zip
 fi
 
 DEST="/Applications/Coeos Memoriser.app"

@@ -10,6 +10,8 @@ fork du serveur managé, écritures idempotentes.
 """
 from __future__ import annotations
 
+import io
+import json
 import logging
 import os
 import secrets
@@ -17,6 +19,7 @@ import shutil
 import subprocess
 import threading
 import time
+import zipfile
 from contextlib import asynccontextmanager
 from pathlib import Path
 
@@ -25,7 +28,7 @@ import hotspot
 import providers
 import update
 from fastapi import FastAPI, HTTPException, Request
-from fastapi.responses import FileResponse, JSONResponse
+from fastapi.responses import FileResponse, JSONResponse, Response
 from fastapi.staticfiles import StaticFiles
 
 BRAIN_DIR = Path("/brain")
@@ -417,6 +420,61 @@ def pin_get() -> dict:
 @app.post("/api/pin/reset")
 def pin_reset() -> dict:
     return {"token": _clip_token(renew=True)}
+
+
+# ---------------------------------------------------------------- extension du navigateur
+# Telechargees depuis l onglet Raccourcis, hors /api/ : un lien suivi ne porte pas
+# le jeton d administration. Rien de secret : l extension lit elle-meme le jeton
+# du bouton (/api/pin) au moment d envoyer une page.
+EXTENSION_DIR = BRAIN_DIR / "extension"
+SAFARI_ZIP = BRAIN_DIR / "safari" / "dist" / "Coeos-Memoriser.zip"
+CHROME_FOLDER = "Memoriser-Chrome"
+
+
+def _host_name(host_header: str) -> str:
+    """Nom de la box tel que le navigateur l a demande, sans le port."""
+    text = (host_header or "").strip()
+    if text.startswith("["):
+        end = text.find("]")
+        return text[:end + 1] if end != -1 else text
+    if text.count(":") == 1:
+        text = text.split(":", 1)[0]
+    return text
+
+
+def chrome_zip(host: str) -> bytes:
+    """Le dossier extension/ en zip, son adresse par defaut reglee sur cette box."""
+    buffer = io.BytesIO()
+    with zipfile.ZipFile(buffer, "w", zipfile.ZIP_DEFLATED) as archive:
+        for path in sorted(EXTENSION_DIR.rglob("*")):
+            if not path.is_file() or path.name.startswith("."):
+                continue
+            name = f"{CHROME_FOLDER}/{path.relative_to(EXTENSION_DIR).as_posix()}"
+            if path.name == "config.js" and host:
+                data = ("// Adresse de la box d'ou vient cette extension.\n"
+                        f"const DEFAULT_HOST = {json.dumps('http://' + host)};\n").encode()
+                archive.writestr(name, data)
+            else:
+                archive.write(path, name)
+    return buffer.getvalue()
+
+
+@app.get("/extension/chrome.zip")
+def extension_chrome(request: Request) -> Response:
+    if not (EXTENSION_DIR / "manifest.json").is_file():
+        raise HTTPException(404, "extension absente de cette version de la box")
+    data = chrome_zip(_host_name(request.headers.get("host", "")))
+    return Response(content=data, media_type="application/zip", headers={
+        "Content-Disposition": f'attachment; filename="{CHROME_FOLDER}.zip"',
+        "Cache-Control": "no-store"})
+
+
+@app.get("/extension/safari.zip")
+def extension_safari() -> FileResponse:
+    if not SAFARI_ZIP.is_file():
+        raise HTTPException(404, "app Safari absente de cette version de la box")
+    return FileResponse(SAFARI_ZIP, media_type="application/zip",
+                        filename="Coeos-Memoriser.zip", headers={"Cache-Control": "no-store"})
 
 
 # ---------------------------------------------------------------- services
