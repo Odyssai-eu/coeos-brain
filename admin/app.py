@@ -28,6 +28,7 @@ import codegraph
 import hotspot
 import providers
 import update
+import vertex
 from fastapi import FastAPI, HTTPException, Request
 from fastapi.responses import FileResponse, JSONResponse, Response
 from fastapi.staticfiles import StaticFiles
@@ -413,6 +414,42 @@ def provider_models(provider_id: str, kind: str = "chat") -> dict:
         return {"models": providers.list_models(provider, kind)}
     except providers.SettingsError as exc:
         raise HTTPException(502, str(exc))
+
+
+# ---------------------------------------------------------------- compte Vertex
+# Vertex est un fournisseur comme un autre : le relais (module « vertex ») tient
+# le jeton Google a jour a partir du fichier de compte depose ici (vertex.py).
+def _vertex_status() -> dict:
+    return vertex.status(BRAIN_DIR, update.http_json)
+
+
+@app.get("/api/vertex")
+def vertex_get() -> dict:
+    return _vertex_status()
+
+
+@app.post("/api/vertex")
+async def vertex_set(request: Request) -> dict:
+    try:
+        body = await request.json()
+    except ValueError:
+        raise HTTPException(400, vertex.PAS_UN_COMPTE)
+    try:
+        vertex.deposit(BRAIN_DIR, body)
+    except vertex.VertexError as exc:
+        raise HTTPException(400, str(exc))
+    except providers.SettingsError as exc:
+        raise HTTPException(400, str(exc))
+    return _vertex_status()
+
+
+@app.delete("/api/vertex")
+def vertex_remove() -> dict:
+    try:
+        vertex.remove(BRAIN_DIR)
+    except vertex.VertexError as exc:
+        raise HTTPException(409, str(exc))
+    return _vertex_status()
 
 
 # ---------------------------------------------------------------- bouton du navigateur

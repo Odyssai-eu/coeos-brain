@@ -271,6 +271,7 @@ const A = {
   join: null, joinPw: '', joinBusy: false, wifiMsg: null, forget: null, discConfirm: false,
   hspPw: '', hspBusy: false, hspMsg: null, hspOffConfirm: false,
   cfg: null, cfgOrig: '', cfgErr: '', cfgMsg: null, cfgConfirm: false, cfgBusy: false, models: {},
+  vertex: null, vtxBusy: false, vtxMsg: null, vtxConfirm: false,
   svcConfirm: null, svcBusy: null, svcMsg: null,
   pin: null, pinErr: '', pinConfirm: false, pinRenewed: false, pinHint: false,
 };
@@ -818,6 +819,7 @@ function renderConfig() {
     h('section', {class: 'plate'}, h('h2', {text: 'Fournisseurs'}),
       h('p', {class: 'lead', text: 'Tout service compatible avec l’API OpenAI. La clé peut rester vide pour un serveur local.'}),
       provs, h('div', {class: 'btns', style: 'margin-top:12px'}, btn('Ajouter un fournisseur', 'ghost', provAdd))),
+    h('section', {class: 'plate', id: 'vertexplate', hidden: true}),
     ...roles,
     h('section', {class: 'plate', id: 'cfgsave'}),
     h('section', {class: 'plate', id: 'actuplate'}),
@@ -825,7 +827,70 @@ function renderConfig() {
   renderCfgSave();
   if (A.actu) renderActu(); else loadActu();
   if (A.graph) renderGraph(); else loadGraph();
+  if (A.vertex) renderVertex(); else loadVertex();
   ROLES.forEach((r) => loadModels(r.id));
+}
+
+/* Compte Vertex : la carte n'existe que si le module « vertex » est allumé. Le
+   fichier de compte part vers la box et n'en ressort jamais. */
+async function loadVertex() {
+  try { A.vertex = await api('/vertex'); } catch (e) { A.vertex = null; }
+  renderVertex();
+}
+function renderVertex() {
+  const box = $('#vertexplate'), v = A.vertex;
+  if (!box) return;
+  box.hidden = !(v && v.available);
+  if (box.hidden) return;
+  const etat = !v.configured ? null
+    : h('ul', {class: 'list'}, h('li', {class: 'row'},
+        h('div', {class: 'grow'}, h('div', {class: 'name', text: 'Projet ' + v.project}), h('div', {class: 'sub', text: v.account})),
+        h('span', {class: 'pill ' + (v.ok ? 'up' : 'down'), text: v.ok ? 'Accepté par Google' : 'Refusé'})));
+  const file = h('div', {class: 'field'},
+    h('label', {for: 'vtxfile', text: v.configured ? 'Autre fichier de compte (.json)' : 'Fichier de compte de service (.json)'}),
+    h('input', {id: 'vtxfile', type: 'file', accept: '.json,application/json'}));
+  paint(box, [h('h2', {text: 'Compte Vertex (Google Cloud)'}),
+    h('p', {class: 'lead', text: 'Pour passer par Google Vertex AI : déposer le fichier de compte de service du projet Google. La box le garde et ne le réaffiche jamais.'}),
+    etat,
+    v.configured && !v.ok && v.error ? h('p', {class: 'msg ko', text: v.error}) : null,
+    h('div', {class: 'role'}, file,
+      A.vtxConfirm
+        ? h('div', {class: 'confirm'}, h('p', {text: 'Retirer le compte Vertex de la box ? Le fournisseur « Vertex » disparaît avec lui.'}),
+            h('div', {class: 'btns'}, btn('Retirer le compte', 'ghost danger', vertexRemove, {disabled: A.vtxBusy}),
+              btn('Annuler', 'ghost', () => { A.vtxConfirm = false; renderVertex(); })))
+        : h('div', {class: 'btns'},
+            btn(A.vtxBusy ? 'Envoi…' : (v.configured ? 'Remplacer le compte' : 'Déposer le compte'), 'act', vertexDeposit, {disabled: A.vtxBusy}),
+            v.configured ? btn('Retirer le compte', 'ghost', () => { A.vtxConfirm = true; renderVertex(); }) : null),
+      msgEl(A.vtxMsg))]);
+}
+async function vertexDeposit() {
+  const input = $('#vtxfile'), f = input && input.files && input.files[0];
+  if (!f) { A.vtxMsg = {ok: false, text: 'Choisir d’abord le fichier .json du compte.'}; renderVertex(); return; }
+  let data;
+  try { data = JSON.parse(await f.text()); }
+  catch (e) { A.vtxMsg = {ok: false, text: 'Ce fichier n’est pas un fichier .json lisible.'}; renderVertex(); return; }
+  A.vtxBusy = true; A.vtxMsg = null; renderVertex();
+  try {
+    A.vertex = await api('/vertex', {method: 'POST', body: data});
+    A.vtxMsg = A.vertex.ok
+      ? {ok: true, text: 'Compte enregistré. Choisir le fournisseur « Vertex » pour chaque rôle ci-dessous, puis enregistrer.'}
+      : {ok: false, text: 'Compte enregistré, mais Google le refuse : ' + (A.vertex.error || 'raison inconnue') + '.'};
+    A.vtxBusy = false; A.models = {};
+    await loadConfig();           // le fournisseur « Vertex » vient d'entrer dans les réglages
+    return;
+  } catch (e) { A.vtxMsg = {ok: false, text: e.message}; }
+  A.vtxBusy = false; renderVertex();
+}
+async function vertexRemove() {
+  A.vtxBusy = true; A.vtxMsg = null; renderVertex();
+  try {
+    A.vertex = await api('/vertex', {method: 'DELETE'});
+    A.vtxMsg = {ok: true, text: 'Compte Vertex retiré.'};
+    A.vtxBusy = false; A.vtxConfirm = false; A.models = {};
+    await loadConfig();
+    return;
+  } catch (e) { A.vtxMsg = {ok: false, text: e.message}; }
+  A.vtxBusy = false; A.vtxConfirm = false; renderVertex();
 }
 
 function renderCfgSave() {

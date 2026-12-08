@@ -134,6 +134,18 @@ services:
     ports:
       - "8090:8090"
 
+  # Module éteint par défaut : relais vers Google Vertex AI, authentifié par un
+  # compte de service déposé dans l'administration (runtime/vertex.json).
+  # L'allumer : scripts/module.sh vertex on. Aucun port publié : seuls les
+  # services de la box l'appellent, à http://vertex:8092/v1.
+  vertex:
+    build: ./vertex
+    container_name: brain-vertex
+    restart: unless-stopped
+    profiles: ["vertex"]
+    volumes:
+      - ./runtime:/config:ro
+
 volumes:
   forgejo-data:
   lightrag-data:

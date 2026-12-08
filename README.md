@@ -118,6 +118,7 @@ au premier démarrage de l'admin. Ensuite, c'est la page qui fait foi.
 | postgres | `pgvector/pgvector:pg17` | (interne) | base de la gateway : catalogue et file de travaux |
 | gateway | build `gateway/` (FastAPI) | **80** | porte d'entrée `POST /inbox` (fichier, URL, texte) |
 | cd | build `cd/` (FastAPI + cdparanoia) | 8090 | module éteint par défaut : lecteur de CD audio en page web, son dans le navigateur ou sur la carte son de la box. Titres et pochette cherchés sur MusicBrainz quand la box a internet (seul le sommaire du disque sort de la box). Adresse courte : `/cd` sur la page de la box, qui renvoie vers ce port. `scripts/module.sh cd on` l'allume, `off` l'éteint ; un module allumé est reconstruit par les mises à jour |
+| vertex | build `vertex/` (FastAPI + httpx) | aucun (8092 sur le réseau Docker) | module éteint par défaut : relais vers Google Vertex AI. Il tient le jeton à jour à partir du compte de service déposé dans l'administration (`runtime/vertex.json`) et présente Vertex comme un fournisseur compatible OpenAI, à `http://vertex:8092/v1` : texte et OCR par l'adresse OpenAI de Vertex, embeddings traduits vers l'appel natif. L'allumer : `scripts/module.sh vertex on`, puis déposer le compte dans l'onglet Modèles |
 
 Par défaut, l'embedder est **OpenRouter** (`baai/bge-m3`, dim 1024 — même
 espace vectoriel que le bge-m3 local des corpus existants). Le Mac mini 2010
