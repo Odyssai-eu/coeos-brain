@@ -32,6 +32,7 @@ import vertex
 from fastapi import FastAPI, HTTPException, Request
 from fastapi.responses import FileResponse, JSONResponse, Response
 from fastapi.staticfiles import StaticFiles
+from starlette.concurrency import run_in_threadpool
 
 BRAIN_DIR = Path("/brain")
 ENV_FILE = BRAIN_DIR / ".env"
@@ -355,6 +356,14 @@ async def config_set(request: Request) -> dict:
             "config": _config_public(new)}
 
 
+def _resolve_feed(url: str) -> dict:
+    try:
+        token = admin_token()
+    except HTTPException:
+        token = ""
+    return actu.gateway_resolve(url, update.GATEWAY_URL, token)
+
+
 @app.get("/api/actu")
 def actu_get() -> dict:
     return actu.load(BRAIN_DIR)
@@ -366,11 +375,27 @@ async def actu_set(request: Request) -> dict:
     if not isinstance(body, dict):
         raise HTTPException(400, "objet JSON attendu")
     try:
-        data = actu.merge(body, providers.load(BRAIN_DIR))
+        # Une adresse nouvelle est verifiee par la gateway (reseau) : hors de la boucle.
+        data = await run_in_threadpool(
+            actu.merge, body, providers.load(BRAIN_DIR), actu.load(BRAIN_DIR)["feeds"], _resolve_feed)
         actu.save(BRAIN_DIR, data)
     except actu.ActuError as exc:
         raise HTTPException(400, str(exc))
     return {"saved": True, "actu": data}
+
+
+@app.post("/api/actu/feeds")
+async def actu_add(request: Request) -> dict:
+    """Ajoute une source (site ou flux) ; appele par l outil MCP news_add de la gateway."""
+    body = await request.json()
+    url = body.get("url") if isinstance(body, dict) else None
+    if not isinstance(url, str) or not url.strip():
+        raise HTTPException(400, "url manquante")
+    try:
+        return await run_in_threadpool(
+            actu.add_feed, BRAIN_DIR, url, providers.load(BRAIN_DIR), _resolve_feed)
+    except actu.ActuError as exc:
+        raise HTTPException(400, str(exc))
 
 
 def _graph_status() -> dict | None:

@@ -4,10 +4,13 @@ Aucune base ni reseau : la base et le modele sont remplaces.
 """
 from __future__ import annotations
 
+import io
 import json
 import sys
 import tempfile
 import unittest
+import urllib.error
+import urllib.request
 import uuid
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
@@ -19,6 +22,7 @@ if str(GATEWAY_DIR) not in sys.path:
 
 import actu  # noqa: E402
 import config  # noqa: E402
+import convert  # noqa: E402
 from fastapi import FastAPI  # noqa: E402
 from fastapi.testclient import TestClient  # noqa: E402
 
@@ -241,6 +245,179 @@ class RouteTests(unittest.TestCase):
         with mock.patch.object(config, "get", lambda k, d="": d):
             r = self.client().post("/actu/x/keep", headers={"host": "evil.example.com"})
         self.assertEqual(r.status_code, 403)
+
+
+PAGE_LIENS = b"""<html><head>
+<link rel="alternate" type="application/rss+xml" href="/feed.xml">
+</head><body></body></html>"""
+
+
+class _Faux:
+    """Remplace convert._download : une reponse par adresse, ou une erreur levee."""
+
+    def __init__(self, pages: dict):
+        self.pages = pages
+        self.appels: list[tuple[str, int]] = []
+
+    def __call__(self, url, timeout=None):
+        self.appels.append((url, timeout))
+        contenu = self.pages.get(url)
+        if contenu is None:
+            raise convert.ConversionError("telechargement impossible : 404")
+        if isinstance(contenu, Exception):
+            raise contenu
+        return contenu, "application/xml", "utf-8"
+
+
+class ResoudreTests(unittest.TestCase):
+    def resoudre(self, pages: dict, url: str):
+        faux = _Faux(pages)
+        with mock.patch.object(convert, "_download", faux):
+            return actu.resolve(url), faux
+
+    def test_flux_donne_directement(self):
+        result, faux = self.resoudre({"https://ex.fr/rss": RSS}, "https://ex.fr/rss")
+        self.assertEqual(result, {"feed": "https://ex.fr/rss", "title": "Le Journal", "items": 2})
+        self.assertEqual(faux.appels, [("https://ex.fr/rss", actu.RESOLVE_TIMEOUT)])
+
+    def test_site_annonce_un_flux_relatif(self):
+        result, _ = self.resoudre({"https://ex.fr/": PAGE_LIENS, "https://ex.fr/feed.xml": RSS},
+                                  "https://ex.fr/")
+        self.assertEqual(result["feed"], "https://ex.fr/feed.xml")
+        self.assertEqual(result["title"], "Le Journal")
+
+    def test_lien_relatif_au_dossier_de_la_page(self):
+        page = b'<link rel="alternate" type="application/rss+xml" href="flux/rss">'
+        result, _ = self.resoudre({"https://ex.fr/blog/": page, "https://ex.fr/blog/flux/rss": RSS},
+                                  "https://ex.fr/blog/")
+        self.assertEqual(result["feed"], "https://ex.fr/blog/flux/rss")
+
+    def test_atom_avec_parametre_de_type(self):
+        page = b'<link rel="alternate" type="application/atom+xml; charset=utf-8" href="https://blog.io/atom">'
+        result, _ = self.resoudre({"https://blog.io/": page, "https://blog.io/atom": ATOM},
+                                  "https://blog.io/")
+        self.assertEqual(result, {"feed": "https://blog.io/atom", "title": "Blog", "items": 1})
+
+    def test_rel_insensible_a_la_casse_et_plusieurs_valeurs(self):
+        page = b'<link rel="ALTERNATE stylesheet" type="application/rss+xml" href="/rss">'
+        self.assertEqual(actu.feed_links(page.decode(), "https://ex.fr/"), ["https://ex.fr/rss"])
+
+    def test_balise_sans_type_de_flux_ignoree(self):
+        page = (b'<link rel="alternate" type="text/html" href="/x">'
+                b'<link rel="stylesheet" type="application/rss+xml" href="/y.css">'
+                b'<link rel="alternate" type="application/rss+xml">')
+        self.assertEqual(actu.feed_links(page.decode(), "https://ex.fr/"), [])
+
+    def test_lien_en_double_une_seule_fois(self):
+        page = PAGE_LIENS + PAGE_LIENS
+        self.assertEqual(actu.feed_links(page.decode(), "https://ex.fr/"), ["https://ex.fr/feed.xml"])
+
+    def test_page_sans_flux(self):
+        with self.assertRaises(actu.ActuError) as ctx:
+            self.resoudre({"https://ex.fr/": b"<html><body>rien</body></html>"}, "https://ex.fr/")
+        self.assertIn("Aucun flux RSS ou Atom", str(ctx.exception))
+
+    def test_candidat_annonce_mais_illisible(self):
+        pages = {"https://ex.fr/": PAGE_LIENS, "https://ex.fr/feed.xml": b"<html>pas un flux</html>"}
+        with self.assertRaises(actu.ActuError) as ctx:
+            self.resoudre(pages, "https://ex.fr/")
+        self.assertIn("illisible", str(ctx.exception))
+
+    def test_premier_candidat_en_echec_le_second_passe(self):
+        page = (b'<link rel="alternate" type="application/rss+xml" href="/a.xml">'
+                b'<link rel="alternate" type="application/rss+xml" href="/b.xml">')
+        pages = {"https://ex.fr/": page,
+                 "https://ex.fr/a.xml": convert.ConversionError("telechargement impossible : 500"),
+                 "https://ex.fr/b.xml": RSS}
+        result, _ = self.resoudre(pages, "https://ex.fr/")
+        self.assertEqual(result["feed"], "https://ex.fr/b.xml")
+
+    def test_adresse_refusee_sans_telechargement(self):
+        with self.assertRaises(actu.ActuError) as ctx:
+            self.resoudre({}, "http://localhost/x")
+        self.assertIn("Adresse refusée", str(ctx.exception))
+
+    def test_site_injoignable(self):
+        pages = {"https://ex.fr/": convert.ConversionError("telechargement impossible : timeout")}
+        with self.assertRaises(actu.ActuError) as ctx:
+            self.resoudre(pages, "https://ex.fr/")
+        self.assertIn("Site injoignable", str(ctx.exception))
+
+    def test_route_200_et_400(self):
+        app = FastAPI()
+        app.include_router(actu.router)
+        client = TestClient(app)
+        with mock.patch.object(convert, "_download", _Faux({"https://ex.fr/rss": RSS})):
+            ok = client.post("/actu/resolve", json={"url": "https://ex.fr/rss"})
+        self.assertEqual(ok.status_code, 200)
+        self.assertEqual(ok.json()["feed"], "https://ex.fr/rss")
+        absente = client.post("/actu/resolve", json={})
+        self.assertEqual(absente.status_code, 400)
+        self.assertEqual(absente.json()["detail"], "url manquante")
+        vide = client.post("/actu/resolve", json={"url": "   "})
+        self.assertEqual(vide.status_code, 400)
+        refusee = client.post("/actu/resolve", json={"url": "http://localhost/x"})
+        self.assertEqual(refusee.status_code, 400)
+        self.assertIn("Adresse refusée", refusee.json()["detail"])
+
+
+class AdminTests(unittest.TestCase):
+    def reponse(self, data: bytes):
+        cm = mock.MagicMock()
+        cm.__enter__.return_value.read.return_value = data
+        return cm
+
+    def test_en_tete_jeton_et_corps(self):
+        with mock.patch.object(config, "admin_token", lambda: "jeton"), \
+             mock.patch.object(urllib.request, "urlopen",
+                               return_value=self.reponse(b'{"added": true}')) as ouvre:
+            self.assertEqual(actu._admin_post("/api/actu/feeds", {"url": "https://ex.fr"}),
+                             {"added": True})
+        request = ouvre.call_args.args[0]
+        self.assertEqual(request.get_header("X-admin-token"), "jeton")
+        self.assertEqual(request.get_header("Content-type"), "application/json")
+        self.assertEqual(request.get_method(), "POST")
+        self.assertEqual(request.full_url, actu.ADMIN_URL + "/api/actu/feeds")
+        self.assertEqual(json.loads(request.data), {"url": "https://ex.fr"})
+        self.assertEqual(ouvre.call_args.kwargs["timeout"], actu.ADMIN_TIMEOUT)
+
+    def test_sans_jeton_pas_d_en_tete(self):
+        with mock.patch.object(config, "admin_token", lambda: None), \
+             mock.patch.object(urllib.request, "urlopen",
+                               return_value=self.reponse(b"{}")) as ouvre:
+            actu._admin_post("/api/actu/feeds", {"url": "https://ex.fr"})
+        self.assertFalse(ouvre.call_args.args[0].has_header("X-admin-token"))
+
+    def test_refus_400_traduit_avec_son_detail(self):
+        erreur = urllib.error.HTTPError("http://admin", 400, "Bad Request", {},
+                                        io.BytesIO(b'{"detail": "Adresse refusee"}'))
+        with mock.patch.object(config, "admin_token", lambda: None), \
+             mock.patch.object(urllib.request, "urlopen", side_effect=erreur):
+            with self.assertRaises(actu.ActuError) as ctx:
+                actu._admin_post("/api/actu/feeds", {"url": "https://ex.fr"})
+        self.assertEqual(str(ctx.exception), "Adresse refusee")
+
+    def test_refus_sans_detail(self):
+        erreur = urllib.error.HTTPError("http://admin", 500, "Oops", {}, io.BytesIO(b"oops"))
+        with mock.patch.object(config, "admin_token", lambda: None), \
+             mock.patch.object(urllib.request, "urlopen", side_effect=erreur):
+            with self.assertRaises(actu.ActuError) as ctx:
+                actu._admin_post("/api/actu/feeds", {"url": "https://ex.fr"})
+        self.assertIn("HTTP 500", str(ctx.exception))
+
+    def test_admin_injoignable(self):
+        with mock.patch.object(config, "admin_token", lambda: None), \
+             mock.patch.object(urllib.request, "urlopen",
+                               side_effect=urllib.error.URLError("connexion refusee")):
+            with self.assertRaises(actu.ActuError) as ctx:
+                actu._admin_post("/api/actu/feeds", {"url": "https://ex.fr"})
+        self.assertIn("ne répondent pas", str(ctx.exception))
+
+    def test_reponse_sans_objet(self):
+        with mock.patch.object(config, "admin_token", lambda: None), \
+             mock.patch.object(urllib.request, "urlopen", return_value=self.reponse(b"pas du json")):
+            with self.assertRaises(actu.ActuError):
+                actu._admin_post("/api/actu/feeds", {"url": "https://ex.fr"})
 
 
 if __name__ == "__main__":

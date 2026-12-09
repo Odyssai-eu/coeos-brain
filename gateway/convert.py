@@ -330,11 +330,11 @@ def _decode(content: bytes, charset: str) -> str:
         return content.decode("utf-8", errors="replace")
 
 
-def _download(url: str) -> tuple[bytes, str, str]:
+def _download(url: str, timeout: int = DOWNLOAD_TIMEOUT) -> tuple[bytes, str, str]:
     """Rend (contenu, type MIME sans parametres, charset)."""
     request = urllib.request.Request(url, headers={"User-Agent": USER_AGENT})
     try:
-        with urllib.request.urlopen(request, timeout=DOWNLOAD_TIMEOUT) as response:
+        with urllib.request.urlopen(request, timeout=timeout) as response:
             content = response.read(config.MAX_DOWNLOAD_BYTES + 1)
             raw_type = response.headers.get("Content-Type") or ""
             charset = response.headers.get_content_charset() or "utf-8"

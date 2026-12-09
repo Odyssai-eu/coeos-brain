@@ -37,6 +37,11 @@ class AdminPageStaticTest(unittest.TestCase):
                       "'/pin'", "'/pin/reset'", "'/services/'", "/api/ping", "'/actu'"):
             self.assertIn(route, self.html, route)
 
+    def test_actualites_site_ou_flux_et_ancre(self):
+        self.assertIn("Sites à suivre, une adresse par ligne", self.html)
+        self.assertIn("la box cherche son flux RSS", self.html)
+        self.assertIn("actualites: ['modeles', 'actuplate']", self.html)
+
     def test_six_rubriques(self):
         for tab in ("etat", "wifi", "maj", "modeles", "liens", "avance"):
             self.assertIn('data-tab="%s"' % tab, self.html)

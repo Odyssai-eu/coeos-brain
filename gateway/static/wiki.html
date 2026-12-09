@@ -1050,7 +1050,7 @@ async function showActu(seq) {
   const A = await loadActu();
   if (seq !== S.seq) return;
   if (A.error) { show([state('Actualités injoignables', A.error)]); return; }
-  if (!A.enabled) { show([state('Les actualités sont éteintes', 'Les allumer dans les Réglages de la box, rubrique Modèles, avec les adresses des flux à suivre.')]); return; }
+  if (!A.enabled) { show([state('Les actualités sont éteintes', 'Les allumer dans les Réglages de la box, rubrique Modèles, avec les adresses des sites à suivre.')]); return; }
   const sources = new Map();
   for (const i of A.items) sources.set(i.source, (sources.get(i.source) || 0) + 1);
   if (S.actuSource && !sources.has(S.actuSource)) S.actuSource = '';
@@ -1085,7 +1085,9 @@ async function showActu(seq) {
       + (A.filtered ? ' ' + plural(A.filtered, 'article écarté', 'articles écartés') + ' par le modèle, sans intérêt ou déjà vus.' : '')}));
   const tools = h('div', {class: 'actu-tools'},
     sources.size > 1 ? [chip('Toutes', '', null), ...Array.from(sources.entries()).sort().map(([src, c]) => chip(src, src, c))] : null,
-    refresh);
+    refresh,
+    // Les sites suivis se règlent dans l'administration de la box, encadré Actualités.
+    h('a', {class: 'btn', href: 'http://' + location.hostname + ':8080/#actualites', target: '_blank', rel: 'noopener', text: 'Régler les sources'}));
   const errs = Object.entries(A.errors || {});
   const note = errs.length ? h('p', {class: 'actu-note', text: (errs.length === 1 ? 'Une source ne répond pas : ' : errs.length + ' sources ne répondent pas : ')
     + errs.map(([u, e]) => u + ' (' + e + ')').join(' ; ')}) : null;

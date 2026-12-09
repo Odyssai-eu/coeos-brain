@@ -107,6 +107,15 @@ class FakesMixin:
         fake_codegraph.instructions = self.graph_instructions
         fake_codegraph.explain = self.explain
         fake_codegraph.path = self.path
+        # actualites eteintes par defaut : seuls les tests de la rubrique les allument
+        # (sans cela, le vrai runtime/actu.json serait lu)
+        self.news_enabled = mock.Mock(return_value=False)
+        self.news_instructions = mock.Mock(return_value="")
+        for nom, faux in (("enabled", self.news_enabled),
+                          ("instructions", self.news_instructions)):
+            patcher = mock.patch.object(mcp_http.actu, nom, faux)
+            patcher.start()
+            self.addCleanup(patcher.stop)
 
 
 class HostRefusalTests(unittest.TestCase):
@@ -773,6 +782,124 @@ class GraphRouteTests(FakesMixin, unittest.TestCase):
                                                   "method": "tools/list"})
         self.assertEqual(response.status_code, 200)
         self.assertEqual(len(response.json()["result"]["tools"]), 6)
+
+
+PHRASE_ACTU = "Actualités suivies par la box : news_sources liste les sources, news_add en ajoute une."
+
+
+class NewsOffTests(FakesMixin, unittest.IsolatedAsyncioTestCase):
+    """Actualites eteintes : pas d outil de plus, appel refuse, consigne inchangee."""
+
+    async def test_tools_list_inchange(self):
+        reply = await mcp_http.handle({"id": 30, "method": "tools/list"})
+        self.assertIs(reply["result"]["tools"], mcp_http.TOOLS)
+
+    async def test_news_add_inconnu(self):
+        reply = await mcp_http.handle({"id": 31, "method": "tools/call",
+                                       "params": {"name": "news_add",
+                                                  "arguments": {"url": "https://ex.fr"}}})
+        self.assertEqual(reply["error"], {"code": -32602, "message": "unknown tool: news_add"})
+
+    async def test_initialize_sans_phrase(self):
+        reply = await mcp_http.handle({"id": 32, "method": "initialize"})
+        self.assertEqual(reply["result"]["instructions"], mcp_http.INSTRUCTIONS)
+
+
+class NewsOnTests(FakesMixin, unittest.IsolatedAsyncioTestCase):
+    """Actualites allumees : deux outils de plus, lisibles et appelables."""
+
+    def setUp(self):
+        super().setUp()
+        self.news_enabled.return_value = True
+        self.news_instructions.return_value = PHRASE_ACTU
+        self.reglages = mock.Mock(return_value={
+            "enabled": True, "feeds": ["https://ex.fr/rss"], "provider": "", "model": "",
+            "interests": "IA"})
+        self.etat = mock.Mock(return_value={
+            "last_run": "2026-12-09T12:00:00+00:00", "running": False,
+            "errors": {"https://ex.fr/rss": "delai depasse"}})
+        for nom, faux in (("settings", self.reglages), ("state", self.etat)):
+            patcher = mock.patch.object(mcp_http.actu, nom, faux)
+            patcher.start()
+            self.addCleanup(patcher.stop)
+
+    async def call(self, name, arguments=None):
+        reply = await mcp_http.handle({"jsonrpc": "2.0", "id": 1, "method": "tools/call",
+                                       "params": {"name": name, "arguments": arguments}})
+        self.assertIn("result", reply)
+        return reply["result"]
+
+    async def test_tools_list_avec_deux_outils_actualites(self):
+        reply = await mcp_http.handle({"id": 33, "method": "tools/list"})
+        tools = reply["result"]["tools"]
+        self.assertEqual([tool["name"] for tool in tools],
+                         ["memory_search", "memory_read", "memory_capture", "memory_ingest",
+                          "news_sources", "news_add"])
+        self.assertEqual(tools[4:], mcp_http.actu.TOOLS)
+
+    async def test_tools_list_avec_graphe_puis_actualites(self):
+        self.graph_enabled.return_value = True
+        reply = await mcp_http.handle({"id": 34, "method": "tools/list"})
+        names = [tool["name"] for tool in reply["result"]["tools"]]
+        self.assertEqual(names[4:], ["graph_explain", "graph_path", "news_sources", "news_add"])
+
+    async def test_initialize_finit_par_la_phrase_des_actualites(self):
+        reply = await mcp_http.handle({"id": 35, "method": "initialize"})
+        self.assertEqual(reply["result"]["instructions"], mcp_http.INSTRUCTIONS + " " + PHRASE_ACTU)
+
+    async def test_news_sources_liste_adresses_erreurs_et_interets(self):
+        result = await self.call("news_sources", {})
+        self.assertFalse(result["isError"])
+        self.assertEqual(
+            result["content"][0]["text"],
+            "Actualités allumées : 1 source(s) suivie(s), %d au plus. "
+            "Dernier relevé : 2026-12-09T12:00:00+00:00.\n"
+            "- https://ex.fr/rss (erreur au dernier relevé : delai depasse)\n"
+            "Centres d'intérêt : IA" % mcp_http.actu.MAX_FEEDS)
+
+    async def test_news_sources_sans_source_ni_relevé(self):
+        self.reglages.return_value = {"enabled": True, "feeds": [], "provider": "", "model": "",
+                                      "interests": ""}
+        self.etat.return_value = {"last_run": None, "running": False, "errors": {}}
+        result = await self.call("news_sources")
+        self.assertEqual(
+            result["content"][0]["text"],
+            "Actualités allumées : 0 source(s) suivie(s), %d au plus.\n"
+            "Aucune source pour l'instant." % mcp_http.actu.MAX_FEEDS)
+
+    async def test_news_add_ajoute_la_source(self):
+        admin = mock.Mock(return_value={"added": True, "feed": "https://ex.fr/feed.xml",
+                                        "title": "Le Journal", "feeds": 2})
+        with mock.patch.object(mcp_http.actu, "_admin_post", admin):
+            result = await self.call("news_add", {"url": "https://ex.fr"})
+        self.assertFalse(result["isError"])
+        self.assertTrue(result["content"][0]["text"].startswith(
+            "Source ajoutée : « Le Journal » (https://ex.fr/feed.xml). 2 source(s) suivie(s)."))
+        admin.assert_called_once_with("/api/actu/feeds", {"url": "https://ex.fr"})
+
+    async def test_news_add_deja_suivie(self):
+        admin = mock.Mock(return_value={"added": False, "feed": "https://ex.fr/feed.xml",
+                                        "title": "Le Journal", "feeds": 2})
+        with mock.patch.object(mcp_http.actu, "_admin_post", admin):
+            result = await self.call("news_add", {"url": "https://ex.fr/feed.xml"})
+        self.assertEqual(result["content"][0]["text"],
+                         "Déjà suivie : « Le Journal » (https://ex.fr/feed.xml).")
+        self.assertFalse(result["isError"])
+
+    async def test_news_add_erreur_actu_en_is_error(self):
+        admin = mock.Mock(side_effect=mcp_http.actu.ActuError("Aucun flux RSS ou Atom trouvé."))
+        with mock.patch.object(mcp_http.actu, "_admin_post", admin):
+            result = await self.call("news_add", {"url": "https://ex.fr"})
+        self.assertTrue(result["isError"])
+        self.assertEqual(result["content"][0]["text"], "Aucun flux RSS ou Atom trouvé.")
+
+    async def test_news_add_url_absente(self):
+        admin = mock.Mock()
+        with mock.patch.object(mcp_http.actu, "_admin_post", admin):
+            result = await self.call("news_add", {})
+        self.assertTrue(result["isError"])
+        self.assertEqual(result["content"][0]["text"], "url est obligatoire.")
+        admin.assert_not_called()
 
 
 if __name__ == "__main__":

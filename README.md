@@ -339,6 +339,8 @@ sur la box, une mise à jour de la box les met à jour partout.
 | `memory_read` | rend une note du vault en entier, par son chemin (`knowledge/`, `daily/`, `sources/`) |
 | `memory_capture` | ajoute une entrée au journal du jour (`daily/AAAA-MM-JJ.md`) |
 | `memory_ingest` | ajoute une page web, un document en ligne ou un texte : même file que `POST /inbox` |
+| `news_sources` | actualités allumées seulement : liste les sites suivis, l'erreur éventuelle de chacun au dernier relevé, les centres d'intérêt |
+| `news_add` | actualités allumées seulement : ajoute un site à suivre, par l'adresse du site ou celle de son flux (la box trouve et vérifie le flux) ; n'en retire aucun |
 
 Claude Code (et tout harness qui parle MCP en HTTP) :
 

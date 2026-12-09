@@ -16,6 +16,11 @@ touche « Relever maintenant », un fil de fond :
 Un article garde part dans la memoire comme une page web (intake.from_url) :
 il suit alors le chemin de tout depot, journal puis wiki. Un article efface
 disparait de la liste et n y revient pas.
+
+Une source peut aussi etre ajoutee sans passer par les reglages : resolve
+trouve et verifie le flux d un site (route POST /actu/resolve), et les outils
+MCP news_sources (lecture) et news_add (ajout, via le service admin) quand la
+rubrique est allumee.
 """
 from __future__ import annotations
 
@@ -23,19 +28,24 @@ import hashlib
 import html
 import json
 import logging
+import os
 import re
 import threading
+import urllib.error
+import urllib.request
 import uuid
 import xml.etree.ElementTree as ET
 from datetime import datetime, timedelta, timezone
 from email.utils import parsedate_to_datetime
+from html.parser import HTMLParser
+from urllib.parse import urljoin, urlsplit
 
 import config
 import convert
 import db
 import intake
 import sessions
-from fastapi import APIRouter, HTTPException, Request
+from fastapi import APIRouter, Body, HTTPException, Request
 from hostcheck import host_refusal
 from starlette.concurrency import run_in_threadpool
 
@@ -57,6 +67,12 @@ TITLE_MAX = 300
 SUMMARY_MAX = 2000
 INTERESTS_MAX = 2000
 SEEN_MAX = 80                 # titres deja publies montres au modele pour les doublons
+RESOLVE_TIMEOUT = 20          # secondes par telechargement quand on verifie une adresse
+CANDIDATES_MAX = 3            # flux annonces par un site qu on essaie
+FEED_TYPES = ("application/rss+xml", "application/atom+xml", "application/rdf+xml")
+ADMIN_URL = os.environ.get("ADMIN_URL", "http://admin:8080").rstrip("/")
+ADMIN_TIMEOUT = 90
+TOOL_NAMES = ("news_sources", "news_add")
 
 _SCHEMA = [
     """CREATE TABLE IF NOT EXISTS actu_items (
@@ -208,6 +224,83 @@ def fetch_feed(url: str) -> tuple[str, list[dict]]:
     if len(content) > FEED_MAX_BYTES:
         raise ValueError("flux trop volumineux")
     return parse_feed(content)
+
+
+class ActuError(Exception):
+    """Refus ou echec explique a l utilisateur : le message est montre tel quel."""
+
+
+# ---------------------------------------------------------------- decouverte
+class _Liens(HTMLParser):
+    """Recolte les balises link qui annoncent un flux (rel alternate, type RSS ou Atom)."""
+
+    def __init__(self, base: str):
+        super().__init__(convert_charrefs=True)
+        self.base = base
+        self.found: list[str] = []
+
+    def handle_starttag(self, tag, attrs):
+        if tag != "link":
+            return
+        attr = {name: (value or "") for name, value in attrs}
+        if "alternate" not in attr.get("rel", "").lower().split():
+            return
+        kind = attr.get("type", "").split(";")[0].strip().lower()
+        href = attr.get("href", "").strip()
+        if kind not in FEED_TYPES or not href:
+            return
+        link = urljoin(self.base, href)
+        if link not in self.found:
+            self.found.append(link)
+
+
+def feed_links(page: str, base: str) -> list[str]:
+    """Adresses absolues des flux annonces par une page, sans doublon, dans l ordre de la page."""
+    parser = _Liens(base)
+    parser.feed(page or "")
+    parser.close()
+    return parser.found
+
+
+def _read_feed(url: str, content: bytes) -> dict | None:
+    """Description du flux si ces octets en sont un ; None sinon."""
+    if len(content) > FEED_MAX_BYTES:
+        return None
+    try:
+        source, entries = parse_feed(content)
+    except ValueError:
+        return None
+    return {"feed": url, "title": source or urlsplit(url).hostname or url, "items": len(entries)}
+
+
+def resolve(url: str) -> dict:
+    """Adresse du flux trouvee pour un site ou pour un flux : {"feed", "title", "items"}."""
+    url = url.strip()
+    try:
+        convert.check_url(url)
+    except convert.ConversionError as exc:
+        raise ActuError(f"Adresse refusée : {url[:80]} ({exc}).") from None
+    try:
+        content, _ctype, charset = convert._download(url, timeout=RESOLVE_TIMEOUT)
+    except (convert.ConversionError, OSError) as exc:
+        raise ActuError(f"Site injoignable : {url[:80]} ({exc}).") from None
+    direct = _read_feed(url, content)
+    if direct is not None:
+        return direct
+    candidates = feed_links(convert._decode(content, charset), url)[:CANDIDATES_MAX]
+    if not candidates:
+        raise ActuError(f"Aucun flux RSS ou Atom trouvé sur {url[:80]}. Coller l'adresse du flux "
+                        "de ce site : elle finit souvent par /rss, /feed ou .xml.")
+    for candidate in candidates:
+        try:
+            convert.check_url(candidate)
+            body, _ctype, _charset = convert._download(candidate, timeout=RESOLVE_TIMEOUT)
+        except (convert.ConversionError, OSError, ValueError):
+            continue
+        found = _read_feed(candidate, body)
+        if found is not None:
+            return found
+    raise ActuError(f"Le flux annoncé par {url[:80]} est illisible. Coller l'adresse du flux de ce site.")
 
 
 # ---------------------------------------------------------------- base
@@ -550,6 +643,18 @@ def refresh(request: Request) -> dict:
     return {"queued": True}
 
 
+@router.post("/actu/resolve")
+def resolve_route(payload: dict = Body(...)) -> dict:
+    """Trouve et verifie le flux d un site ou d un flux ; pas de _local_only : appele par l admin."""
+    url = payload.get("url")
+    if not isinstance(url, str) or not url.strip():
+        raise HTTPException(400, "url manquante")
+    try:
+        return resolve(url)
+    except ActuError as exc:
+        raise HTTPException(400, str(exc))
+
+
 @router.post("/actu/{item_id}/dismiss")
 def dismiss_item(item_id: str, request: Request) -> dict:
     _local_only(request)
@@ -568,3 +673,99 @@ async def keep(item_id: str, request: Request) -> dict:
     accepted = await intake.from_url(row["url"], row["title_fr"] or row["title"], config.DEFAULT_SPACE)
     await run_in_threadpool(mark_kept, row["id"], accepted["id"])
     return {"kept": True, "document": accepted}
+
+
+# ---------------------------------------------------------------- outils MCP
+TOOLS = [
+    {"name": "news_sources",
+     "description": ("Lecture seule. Liste les sites dont la box suit les actualités : adresse de chaque flux, "
+                     "erreur éventuelle au dernier relevé, centres d'intérêt du lecteur. À appeler avant news_add."),
+     "inputSchema": {"type": "object", "properties": {}, "additionalProperties": False}},
+    {"name": "news_add",
+     "description": ("Ajoute un site aux actualités suivies par la box, quand l'utilisateur le demande. Donner "
+                     "l'adresse du site ou celle de son flux RSS ou Atom : la box trouve le flux et le vérifie. "
+                     "Chaque source fait lire au modèle jusqu'à 20 articles par relevé, facturés avec un "
+                     "fournisseur payant. N'en retire aucune : le retrait se fait dans les Réglages de la box."),
+     "inputSchema": {"type": "object",
+                     "properties": {"url": {"type": "string",
+                                            "description": "Adresse du site ou du flux, par exemple https://exemple.fr."}},
+                     "required": ["url"], "additionalProperties": False}},
+]
+
+
+def enabled() -> bool:
+    return settings()["enabled"]
+
+
+def instructions() -> str:
+    """Consigne ajoutee au serveur MCP quand la rubrique est allumee ; sinon rien."""
+    if not enabled():
+        return ""
+    return ("Actualités suivies par la box : news_sources liste les sources, news_add en ajoute une "
+            "quand l'utilisateur le demande.")
+
+
+def tool_sources() -> str:
+    """Texte de news_sources : sources suivies, erreurs du dernier releve, centres d interet."""
+    conf = settings()
+    current = state()
+    head = f"Actualités allumées : {len(conf['feeds'])} source(s) suivie(s), {MAX_FEEDS} au plus."
+    if current["last_run"]:
+        head += f" Dernier relevé : {current['last_run']}."
+    lines = [head]
+    if not conf["feeds"]:
+        lines.append("Aucune source pour l'instant.")
+    for feed in conf["feeds"]:
+        line = f"- {feed}"
+        if feed in current["errors"]:
+            line += f" (erreur au dernier relevé : {current['errors'][feed]})"
+        lines.append(line)
+    if conf["interests"]:
+        lines.append(f"Centres d'intérêt : {conf['interests']}")
+    return "\n".join(lines)
+
+
+def _admin_detail(exc: urllib.error.HTTPError) -> str:
+    """Message detail du corps d une erreur de l admin, ou chaine vide."""
+    try:
+        data = json.loads(exc.read().decode("utf-8"))
+    except (OSError, ValueError):
+        return ""
+    detail = data.get("detail") if isinstance(data, dict) else None
+    return detail if isinstance(detail, str) else ""
+
+
+def _admin_post(path: str, body: dict) -> dict:
+    """POST JSON vers le service admin ; rend sa reponse. Tout echec devient une ActuError."""
+    headers = {"Content-Type": "application/json"}
+    token = config.admin_token()
+    if token is not None:
+        headers["X-Admin-Token"] = token
+    request = urllib.request.Request(ADMIN_URL + path, data=json.dumps(body).encode("utf-8"),
+                                     headers=headers, method="POST")
+    try:
+        with urllib.request.urlopen(request, timeout=ADMIN_TIMEOUT) as response:
+            raw = response.read()
+    except urllib.error.HTTPError as exc:
+        detail = _admin_detail(exc)
+        raise ActuError(detail or f"Les réglages de la box ont refusé la source (HTTP {exc.code}).") from None
+    except (urllib.error.URLError, TimeoutError, OSError):
+        raise ActuError("Les réglages de la box ne répondent pas : la source n'est pas ajoutée.") from None
+    try:
+        data = json.loads(raw.decode("utf-8"))
+    except ValueError:
+        data = None
+    if not isinstance(data, dict):
+        raise ActuError("Les réglages de la box ont répondu sans rien de lisible.")
+    return data
+
+
+def tool_add(url: str) -> str:
+    """Ajoute un site ou un flux aux sources suivies, via le service admin."""
+    reply = _admin_post("/api/actu/feeds", {"url": url})
+    feed = str(reply.get("feed") or url)
+    title = str(reply.get("title") or feed)
+    if reply.get("added"):
+        return (f"Source ajoutée : « {title} » ({feed}). {reply.get('feeds', 0)} source(s) suivie(s). "
+                "Ses articles du jour arrivent au prochain relevé, dans la minute.")
+    return f"Déjà suivie : « {title} » ({feed})."

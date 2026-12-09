@@ -993,10 +993,10 @@ function renderActu() {
       h('div', {class: 'end'},
         h('span', {class: 'pill ' + (X.enabled ? 'up' : 'idle'), text: X.enabled ? 'allumées' : 'éteintes'}),
         btn(X.enabled ? 'Éteindre' : 'Allumer', 'ghost small', () => { X.enabled = !X.enabled; renderActu(); }))),
-    field('actu_f', 'Adresses des flux RSS ou Atom, une par ligne',
-      h('textarea', {id: 'actu_f', rows: 6, spellcheck: 'false', autocomplete: 'off', placeholder: 'https://exemple.fr/rss.xml',
+    field('actu_f', 'Sites à suivre, une adresse par ligne',
+      h('textarea', {id: 'actu_f', rows: 6, spellcheck: 'false', autocomplete: 'off', placeholder: 'https://exemple.fr',
                      on: {input: (e) => { X.feedsText = e.target.value; }}}, X.feedsText),
-      'L’adresse du flux, pas celle du site : elle finit souvent par /rss, /feed ou .xml.'),
+      'L’adresse du site suffit : à l’enregistrement, la box cherche son flux RSS et garde cette adresse. Si elle n’en trouve pas, coller l’adresse du flux (elle finit souvent par /rss, /feed ou .xml).'),
     h('div', {style: 'margin-top:12px'}, field('actu_i', 'Ce qui vous intéresse',
       h('textarea', {id: 'actu_i', rows: 4, autocomplete: 'off', style: 'font-family:inherit;font-size:15px', placeholder: 'Par exemple : nouveaux modèles, techniques d’inférence, outils pour développeurs…',
                      on: {input: (e) => { X.interests = e.target.value; }}}, X.interests || ''),
@@ -1012,6 +1012,8 @@ function renderActu() {
       h('a', {class: 'btn ghost', href: wiki, target: '_blank', rel: 'noopener', text: 'Ouvrir les actualités'})),
     msgEl(A.actuMsg)]);
   if (X.provider) actuModels(X.provider);
+  // Arrivee par le lien « Régler les sources » de la rubrique Actu (#actualites).
+  if (A.anchor === 'actuplate') { A.anchor = ''; box.scrollIntoView({block: 'start'}); }
 }
 async function actuModels(pid) {
   const list = $('#dl_actu');
@@ -1030,7 +1032,7 @@ async function saveActu() {
                                                         provider: X.provider, model: String(X.model || '').trim(),
                                                         interests: String(X.interests || '')}});
     A.actu = r.actu; A.actu.feedsText = r.actu.feeds.join('\n');
-    A.actuMsg = {ok: true, text: r.actu.enabled ? 'Enregistré. Un relevé part dans la minute ; les résumés arrivent ensuite un par un.' : 'Enregistré. Les actualités sont éteintes.'};
+    A.actuMsg = {ok: true, text: r.actu.enabled ? 'Enregistré : ' + r.actu.feeds.length + (r.actu.feeds.length > 1 ? ' sources suivies' : ' source suivie') + '. Un relevé part dans la minute ; les résumés arrivent ensuite un par un.' : 'Enregistré. Les actualités sont éteintes.'};
   } catch (e) { A.actuMsg = {ok: false, text: 'Non enregistré : ' + e.message}; }
   A.actuBusy = false;
   renderActu();
@@ -1250,7 +1252,9 @@ async function restart(name) {
 /* ================= Onglets ================= */
 const LOADERS = {wifi: () => { loadWifi(); if (!A.scan) loadScan(); }, modeles: () => { if (!A.cfg) loadConfig(); },
                  liens: () => { renderLiens(); if (!A.pin) loadPin(); }, avance: renderServices};
+const ANCHORS = {actualites: ['modeles', 'actuplate']};
 function showTab(tab, push) {
+  if (ANCHORS[tab]) { A.anchor = ANCHORS[tab][1]; tab = ANCHORS[tab][0]; }
   if (!document.getElementById(tab)) tab = 'etat';
   A.tab = tab;
   document.querySelectorAll('#tabs .tab').forEach((b) => b.setAttribute('aria-selected', String(b.dataset.tab === tab)));

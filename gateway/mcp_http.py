@@ -4,13 +4,15 @@ Route POST /mcp : une requete JSON-RPC ou un lot. Pas de SSE, pas de session.
 Quatre outils : memory_search, memory_read, memory_capture (memory, synchrone,
 dans un thread) et memory_ingest (intake, asynchrone).
 Quand codegraph.enabled() est vrai, deux outils de graphe de code s ajoutent
-(graph_explain, graph_path).
+(graph_explain, graph_path). Quand la rubrique actualites est allumee, deux
+outils s ajoutent aussi (news_sources, news_add).
 La description de memory_search et les instructions annoncent les sujets du wiki.
 """
 from __future__ import annotations
 
 import logging
 
+import actu
 import codegraph
 import config
 import intake
@@ -243,14 +245,20 @@ async def _dispatch(name: str, args: dict) -> str:
         return await run_in_threadpool(
             codegraph.path, _text_arg(args, "depot"), _text_arg(args, "a"),
             _text_arg(args, "b"), _text_arg(args, "branche", required=False, default=""))
+    if name == "news_sources":
+        return await run_in_threadpool(actu.tool_sources)
+    if name == "news_add":
+        return await run_in_threadpool(actu.tool_add, _text_arg(args, "url"))
     return await _ingest(args)
 
 
 async def _tool_accepted(name: object) -> bool:
-    """Outil connu : ceux de la memoire, et ceux du graphe quand il est active."""
+    """Outil connu : ceux de la memoire, et ceux du graphe ou des actualites quand ils sont actifs."""
     if name in TOOL_NAMES:
         return True
-    return name in codegraph.TOOL_NAMES and await run_in_threadpool(codegraph.enabled)
+    if name in codegraph.TOOL_NAMES and await run_in_threadpool(codegraph.enabled):
+        return True
+    return name in actu.TOOL_NAMES and await run_in_threadpool(actu.enabled)
 
 
 async def call_tool(name: str, args: dict) -> dict:
@@ -261,7 +269,7 @@ async def call_tool(name: str, args: dict) -> dict:
         return _result("arguments doit être un objet.", True)
     try:
         text = await _dispatch(name, args)
-    except (_BadArgs, memory.ToolError, codegraph.GraphError) as exc:
+    except (_BadArgs, memory.ToolError, codegraph.GraphError, actu.ActuError) as exc:
         return _result(str(exc), True)
     except HTTPException as exc:
         return _result(str(exc.detail), True)
@@ -294,11 +302,13 @@ async def handle(msg: object) -> dict | None:
         requested = params.get("protocolVersion")
         subjects = await run_in_threadpool(_wiki_subjects)
         graph = await run_in_threadpool(codegraph.instructions)
+        news = await run_in_threadpool(actu.instructions)
         result = {
             "protocolVersion": requested if requested in PROTOCOLS else PROTOCOLS[0],
             "capabilities": {"tools": {}},
             "serverInfo": {"name": SERVER_NAME, "version": VERSION},
-            "instructions": instructions_with_graph(instructions_with(subjects), graph),
+            "instructions": instructions_with_graph(
+                instructions_with_graph(instructions_with(subjects), graph), news),
         }
     elif method == "ping":
         result = {}
@@ -307,6 +317,8 @@ async def handle(msg: object) -> dict | None:
         tools = tools_with(subjects)
         if await run_in_threadpool(codegraph.enabled):
             tools = tools + codegraph.TOOLS
+        if await run_in_threadpool(actu.enabled):
+            tools = tools + actu.TOOLS
         result = {"tools": tools}
     elif method == "tools/call":
         name = params.get("name")

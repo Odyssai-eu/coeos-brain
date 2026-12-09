@@ -100,6 +100,10 @@ class PageStaticTests(unittest.TestCase):
         for nom in re.findall(r"/wiki/assets/([\w.-]+)", self.html):
             self.assertIn(nom, wikisite.ASSET_TYPES, nom)
 
+    def test_rubrique_actu_mene_au_reglage_des_sources(self):
+        self.assertIn("':8080/#actualites'", self.html)
+        self.assertIn("text: 'Régler les sources'", self.html)
+
     def test_routes_de_lecture(self):
         self.assertIn("'/note?path='", self.html)
         self.assertIn("'/search?q='", self.html)
