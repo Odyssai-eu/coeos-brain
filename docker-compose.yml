@@ -1,0 +1,154 @@
+services:
+  forgejo:
+    image: code.forgejo.org/forgejo/forgejo:10
+    container_name: brain-forgejo
+    restart: unless-stopped
+    env_file: .env
+    environment:
+      - USER_UID=1000
+      - USER_GID=1000
+      - FORGEJO__database__DB_TYPE=sqlite3
+      - FORGEJO__security__INSTALL_LOCK=true
+      - FORGEJO__server__DOMAIN=${BRAIN_HOST}
+      - FORGEJO__server__SSH_DOMAIN=${BRAIN_HOST}
+      - FORGEJO__server__SSH_PORT=2222
+      - FORGEJO__server__ROOT_URL=http://${BRAIN_HOST}:3001/
+      - FORGEJO__service__DISABLE_REGISTRATION=true
+    volumes:
+      - forgejo-data:/data
+    ports:
+      - "3001:3000"
+      - "2222:22"
+
+  # Embedder local (fastembed, bge-m3) — pour les hôtes modernes uniquement.
+  # Le CPU du Mac mini 2010 est sous x86-64-v2 : fastembed/numpy 2 y sont
+  # incompatibles. Par défaut l'embedder est OpenRouter (baai/bge-m3, même
+  # espace vectoriel que le bge-m3 local). Activer avec :
+  #   docker compose --profile local-embedder up -d
+  embedder:
+    build: ./embedder
+    container_name: brain-embedder
+    restart: unless-stopped
+    profiles: ["local-embedder"]
+    volumes:
+      - embedder-models:/models
+    expose:
+      - "8600"
+
+  lightrag:
+    build: ./lightrag
+    container_name: brain-lightrag
+    restart: unless-stopped
+    env_file: .env
+    environment:
+      - WORKING_DIR=/data
+      - LLM_BINDING_HOST=https://openrouter.ai/api/v1
+      - LLM_BINDING_API_KEY=${OPENROUTER_API_KEY}
+      - LLM_MODEL=${LLM_MODEL}
+      - EMBEDDING_BINDING_HOST=${EMBEDDING_BINDING_HOST}
+      - EMBEDDING_BINDING_API_KEY=${OPENROUTER_API_KEY}
+      - EMBEDDING_MODEL=${EMBEDDING_MODEL}
+      - EMBEDDING_DIM=${EMBEDDING_DIM}
+      - MAX_GLEANING=0
+      # Langue des descriptions d entites et de relations ecrites par LightRAG
+      # (anglais par defaut) : la box est francaise.
+      - SUMMARY_LANGUAGE=French
+      - TIKTOKEN_ENCODING_NAME=cl100k_base
+      - LIGHTRAG_API_KEY=${LIGHTRAG_API_KEY:-}
+    volumes:
+      - lightrag-data:/data
+      # Reglages de l admin (runtime/lightrag.env), relus a chaque demarrage
+      - ./runtime:/config:ro
+    ports:
+      - "8767:8767"
+
+  postgres:
+    image: pgvector/pgvector:pg17
+    container_name: brain-postgres
+    restart: unless-stopped
+    shm_size: 1g
+    environment:
+      - POSTGRES_USER=brain
+      - POSTGRES_DB=brain
+      - POSTGRES_PASSWORD=${POSTGRES_PASSWORD:-brain}
+    volumes:
+      - postgres-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U brain -d brain"]
+      interval: 5s
+      retries: 10
+
+  gateway:
+    build: ./gateway
+    container_name: brain-gateway
+    restart: unless-stopped
+    user: "${BRAIN_UID:-1000}:${BRAIN_GID:-1000}"
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      - DATABASE_URL=postgresql://brain:${POSTGRES_PASSWORD:-brain}@postgres:5432/brain
+      - LIGHTRAG_URL=http://lightrag:8767
+      - WORKERS=${WORKERS:-1}
+      # Fuseau du journal (daily/AAAA-MM-JJ.md) tenu par l outil memory_capture
+      - TZ=${TZ:-Europe/Paris}
+      # Dossier des graphes de code (codegraph.py)
+      - GRAPH_DIR=/graphs
+    volumes:
+      - .:/brain:ro
+      - ${VAULT_DIR:?VAULT_DIR manquant dans .env}:/vault
+      # graphes de code : donnees derivees, reconstruites depuis la forge
+      - graph-data:/graphs
+    ports:
+      - "80:8000"
+
+  admin:
+    build: ./admin
+    container_name: brain-admin
+    restart: unless-stopped
+    # AppArmor (profil docker-default d'Ubuntu) bloque le bus D-Bus système.
+    # Ce conteneur est le panneau d'administration de la box : on le déconfine
+    # volontairement (seul service dans ce cas — pas les autres).
+    security_opt:
+      - apparmor=unconfined
+    ports:
+      - "8080:8080"
+    volumes:
+      - .:/brain
+      - /var/run/dbus/system_bus_socket:/var/run/dbus/system_bus_socket
+      - /run/NetworkManager:/run/NetworkManager
+      - /etc/NetworkManager:/etc/NetworkManager
+      - /var/run/docker.sock:/var/run/docker.sock
+
+  # Module éteint par défaut : lecteur de CD audio en page web, port 8090.
+  # L'allumer : scripts/module.sh cd on (demande un lecteur optique sur l'hôte).
+  cd:
+    build: ./cd
+    container_name: brain-cd
+    restart: unless-stopped
+    profiles: ["cd"]
+    devices:
+      - /dev/sr0:/dev/sr0
+      # la carte son de la box, pour la sortie « La box »
+      - /dev/snd:/dev/snd
+    ports:
+      - "8090:8090"
+
+  # Module éteint par défaut : relais vers Google Vertex AI, authentifié par un
+  # compte de service déposé dans l'administration (runtime/vertex.json).
+  # L'allumer : scripts/module.sh vertex on. Aucun port publié : seuls les
+  # services de la box l'appellent, à http://vertex:8092/v1.
+  vertex:
+    build: ./vertex
+    container_name: brain-vertex
+    restart: unless-stopped
+    profiles: ["vertex"]
+    volumes:
+      - ./runtime:/config:ro
+
+volumes:
+  forgejo-data:
+  lightrag-data:
+  embedder-models:
+  postgres-data:
+  graph-data:

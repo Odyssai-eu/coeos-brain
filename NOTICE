@@ -1,0 +1,11 @@
+Coeos Brain
+Copyright 2026 OdyssAI (odyssai.eu)
+
+Coeos Brain is distributed under the Apache License, Version 2.0. The full text is in the
+file LICENSE.
+
+The fonts DM Sans, Fraunces and JetBrains Mono (gateway/static/wiki/*.woff2) are distributed
+under the SIL Open Font License, Version 1.1. The full text is in gateway/static/wiki/OFL.txt.
+
+The software that Docker downloads when Coeos Brain is installed (Forgejo, LightRAG,
+PostgreSQL and the Python packages) is not included here and keeps its own license.
