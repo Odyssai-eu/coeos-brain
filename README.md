@@ -222,7 +222,7 @@ chemin), tient `sources` et `updated`, normalise le nom du fichier et réécrit
 Ce qui en découle :
 
 - **Tout ou rien.** Rien n'est écrit dans le vault avant la fin : un échec (modèle
-  injoignable, réponse inutilisable deux fois de suite, plus de 12 minutes) laisse
+  injoignable, réponse inutilisable deux fois de suite, plus de 30 minutes) laisse
   la ligne en `failed`, relançable, et le wiki intact.
 - **Ajout seulement.** Le modèle crée un article ou ajoute à une section ; il ne
   réécrit ni ne supprime rien. Un article déjà là n'est pas récrit, un ajout déjà
