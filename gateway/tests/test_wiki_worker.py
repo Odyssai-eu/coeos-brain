@@ -108,6 +108,26 @@ class RunForeverWikiTests(unittest.TestCase):
                                       side_effect=lambda: self.horloge[0])
         monotonic.start()
         self.addCleanup(monotonic.stop)
+        occupe = mock.patch.object(worker, "index_busy", return_value=False)
+        self.index_busy = occupe.start()
+        self.addCleanup(occupe.stop)
+
+    def test_index_occupe_aucun_travail_pris(self):
+        self.index_busy.side_effect = [True, True, False]
+        self.db.claim.return_value = _doc()
+        arret = _ArretFactice(tours=3, horloge=self.horloge)
+        with mock.patch.object(worker, "process") as process:
+            worker.run_forever(arret)
+        self.db.claim.assert_called_once_with()
+        process.assert_called_once()
+        self.assertEqual(arret.attentes, [worker.INDEX_POLL_SECONDS] * 2)
+
+    def test_pause_apres_un_document_envoye_a_l_index(self):
+        self.db.claim.return_value = {**_doc(), "kind": "text"}
+        arret = _ArretFactice(tours=1, horloge=self.horloge)
+        with mock.patch.object(worker, "process"):
+            worker.run_forever(arret)
+        self.assertEqual(arret.attentes, [worker.INDEX_POLL_SECONDS])
 
     def test_file_vide_met_en_file_puis_attend_cinq_minutes(self):
         instants: list[float] = []
@@ -145,6 +165,27 @@ class RunForeverWikiTests(unittest.TestCase):
             worker.run_forever(_ArretFactice(tours=3, horloge=self.horloge))
         self.assertEqual(process.call_count, 3)
         self.wiki.enqueue_due.assert_not_called()
+
+
+class IndexBusyTests(unittest.TestCase):
+    def _busy(self, **reponse) -> bool:
+        with mock.patch.object(worker.config, "LIGHTRAG_URL", "http://index.test"), \
+                mock.patch.object(worker.config, "lightrag_api_key", return_value=""), \
+                mock.patch.object(worker.urllib.request, "urlopen", **reponse):
+            return worker.index_busy()
+
+    def _corps(self, corps: bytes) -> bool:
+        reponse = mock.MagicMock()
+        reponse.__enter__.return_value.read.return_value = corps
+        return self._busy(return_value=reponse)
+
+    def test_etat_lu_dans_la_reponse(self):
+        self.assertTrue(self._corps(b'{"busy": true}'))
+        self.assertFalse(self._corps(b'{"busy": false}'))
+
+    def test_index_absent_ou_illisible_ne_bloque_pas(self):
+        self.assertFalse(self._busy(side_effect=OSError("absent")))
+        self.assertFalse(self._corps(b"<html>"))
 
 
 if __name__ == "__main__":

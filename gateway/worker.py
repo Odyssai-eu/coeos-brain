@@ -27,6 +27,7 @@ log = logging.getLogger("gateway.worker")
 REQUEUE_EVERY_SECONDS = 300
 STALE_MINUTES = 30
 WIKI_EVERY_SECONDS = 300
+INDEX_POLL_SECONDS = 2
 
 
 # ---------------------------------------------------------------- fonctions pures
@@ -107,6 +108,24 @@ def send_to_lightrag(text: str, file_source: str) -> str | None:
         raise RuntimeError("index : reponse non JSON") from exc
     track = payload.get("track_id") if isinstance(payload, dict) else None
     return str(track) if track else None
+
+
+def index_busy() -> bool:
+    """LightRAG travaille-t-il ? Un index absent ou muet ne bloque pas la file."""
+    base = config.LIGHTRAG_URL
+    if not base:
+        return False
+    headers: dict[str, str] = {}
+    key = config.lightrag_api_key()
+    if key:
+        headers["X-API-Key"] = key
+    req = urllib.request.Request(f"{base}/documents/pipeline_status", headers=headers)
+    try:
+        with urllib.request.urlopen(req, timeout=30) as resp:
+            payload = json.loads(resp.read())
+    except (OSError, ValueError):
+        return False
+    return isinstance(payload, dict) and payload.get("busy") is True
 
 
 def lightrag_doc_ids(track: str) -> list[str]:
@@ -331,6 +350,10 @@ def run_forever(stop: threading.Event) -> None:
                 if recovered:
                     log.warning("%d travaux bloques remis en file", recovered)
                 next_requeue = time.monotonic() + REQUEUE_EVERY_SECONDS
+            # L index et la file partagent le meme modele de texte : un seul a la fois.
+            if index_busy():
+                stop.wait(INDEX_POLL_SECONDS)
+                continue
             doc = db.claim()
             doomed = None if doc is not None else db.claim_deleting()
         except Exception:
@@ -375,6 +398,10 @@ def run_forever(stop: threading.Event) -> None:
                 db.fail(str(doc["id"]), message)
             except Exception:
                 log.exception("impossible de marquer le travail %s en echec", doc.get("id"))
+        else:
+            if doc.get("kind") not in ("session", "wiki"):
+                # LightRAG repond avant de commencer : lui laisser le temps de se dire occupe.
+                stop.wait(INDEX_POLL_SECONDS)
 
 
 def start(count: int) -> tuple[threading.Event, list[threading.Thread]]:
